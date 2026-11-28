@@ -426,11 +426,17 @@ bash /opt/vanillacoins/deploy/seed.sh
    `deploy/.env` и повторить шаг 1:
 
 ```
-PASS_PREMIUM_VC=990
-PASS_BUNDLE_VC=2490
-PASS_BUNDLE_LEVELS=25
-PASS_LEVEL_VC=150
+PASS_BRONZE_VC=500
+PASS_SILVER_VC=500
+PASS_GOLD_VC=700
+PASS_GOLD_DIRECT_VC=1400
+PASS_LEVEL_VC=100
 ```
+
+   Цены привилегий (199/349/499 ₽) и их перки — в коде,
+   `web/src/lib/privileges.ts`. Привилегия продаётся через кассу: без
+   подключённой FreeKassa или Платеги кнопка на `/donate` скажет, что касса
+   выключена, и оформлять придётся вручную через «Пополнение».
 
 4. Плагин — как всегда, только при остановленном сервере (раздел 5). Пока
    сервер стоит, в `plugins/VanillaCore/config.yml` поменять название сезона:

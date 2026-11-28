@@ -407,6 +407,80 @@ html.winter body::before {
 .pass-cell[data-state="locked"] { opacity: 0.7; }
 .pass-cell:disabled { cursor: default; }
 
+/* Реликвия — главная причина пройти пропуск, поэтому ячейка светится золотом
+   даже закрытой: видно издалека, к чему идти. */
+.pass-cell[data-relic="true"] {
+  border-color: rgba(255, 211, 110, 0.45);
+  background:
+    radial-gradient(80% 60% at 50% 0%, rgba(255, 211, 110, 0.14), transparent 70%),
+    var(--panel);
+}
+
+.pass-badge[data-tier="1"] { background: linear-gradient(135deg, #e0a36f, #f7d1ae); color: #2a1406; }
+.pass-badge[data-tier="2"] { background: linear-gradient(135deg, #c9d3e0, #f3f6fa); color: #1a2130; }
+.pass-badge[data-tier="3"] { background: linear-gradient(135deg, var(--gold), #fff0b8); color: #2a1f02; }
+
+.pass-offer[data-tier="1"] { border-color: rgba(224, 163, 111, 0.35); }
+.pass-offer[data-tier="2"] { border-color: rgba(201, 211, 224, 0.35); }
+.pass-offer[data-tier="3"] {
+  border-color: rgba(245, 196, 81, 0.45);
+  box-shadow: 0 0 40px -18px var(--gold);
+}
+.pass-offer[data-owned="true"] { opacity: 0.6; }
+
+.pass-cell[data-state="locked"] .pass-cell-status { color: var(--muted); }
+
+/* Сценка перед открытием кейса — поверх всей страницы, как в кино. */
+.case-cinematic {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: #060a14;
+}
+
+.case-cinematic-caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 12%;
+  text-align: center;
+  font-size: 1.15rem;
+  letter-spacing: 0.04em;
+  color: #e8f4ff;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.8);
+}
+
+.case-cinematic-skip {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+/* Вспышка в момент, когда слетает крышка (3.4 с из 5.6). */
+.case-cinematic-flash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 60%, var(--flash), transparent 65%);
+  opacity: 0;
+  animation: cinematic-flash 5.6s linear forwards;
+}
+
+@keyframes cinematic-flash {
+  0%, 60% { opacity: 0; }
+  63% { opacity: 0.85; }
+  75% { opacity: 0.25; }
+  92% { opacity: 0.2; }
+  100% { opacity: 0.9; }
+}
+
+/* Привилегии: карточка короля — главная, она чуть крупнее и светится. */
+.rank-card[data-rank="KING"] {
+  border-color: rgba(245, 196, 81, 0.5);
+  box-shadow: 0 0 60px -24px var(--gold);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.001ms !important;

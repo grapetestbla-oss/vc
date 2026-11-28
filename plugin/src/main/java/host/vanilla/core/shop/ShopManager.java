@@ -131,7 +131,15 @@ public final class ShopManager {
                     if (!player.isOnline()) return;
                     String status = response.has("status") ? response.get("status").getAsString() : "error";
                     if (!"ok".equals(status)) {
-                        onFail.accept(status);
+                        // Сайт сам объясняет отказ («бесплатно — через 3 мин»):
+                        // его слова точнее нашего общего «не получилось».
+                        if (response.has("error") && !response.get("error").isJsonNull()) {
+                            player.sendMessage(net.kyori.adventure.text.Component.text(
+                                    response.get("error").getAsString(),
+                                    net.kyori.adventure.text.format.NamedTextColor.GRAY));
+                        } else {
+                            onFail.accept(status);
+                        }
                         refresh(player);
                         return;
                     }

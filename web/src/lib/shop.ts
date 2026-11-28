@@ -36,7 +36,11 @@ export async function buyShopItem(userId: string, key: string) {
   const existing = await db.shopPurchase.findUnique({
     where: { userId_itemKey: { userId, itemKey: key } },
   });
-  if (existing?.permanent) throw new ShopError("Этот товар уже куплен навсегда");
+  // Навсегда открытый привилегией телепорт не мешает докупить заряды: они
+  // тратятся, пока идёт кулдаун бесплатного использования.
+  if (existing?.permanent && item.kind === "PERMANENT") {
+    throw new ShopError("Этот товар уже куплен навсегда");
+  }
 
   try {
     const balance = await db.$transaction(async (tx) => {
@@ -108,11 +112,23 @@ export async function consumeCharge(userId: string, key: string): Promise<{ item
   if (!purchase) throw new ShopError("Товар не куплен");
 
   if (purchase.permanent) {
-    await db.shopPurchase.update({
-      where: { id: purchase.id },
-      data: { lastUsedAt: new Date() },
-    });
-    return { item: purchase.item, left: -1 };
+    const cooldown = purchase.cooldownSec ?? 0;
+    const readyAt = (purchase.freeUsedAt?.getTime() ?? 0) + cooldown * 1000;
+    if (cooldown <= 0 || readyAt <= Date.now()) {
+      // Условие по старой отметке: два телепорта в одну секунду не пройдут
+      // оба бесплатно.
+      const free = await db.shopPurchase.updateMany({
+        where: { id: purchase.id, freeUsedAt: purchase.freeUsedAt },
+        data: { lastUsedAt: new Date(), freeUsedAt: cooldown > 0 ? new Date() : purchase.freeUsedAt },
+      });
+      if (free.count > 0) return { item: purchase.item, left: -1 };
+    }
+    // Бесплатное использование ещё на кулдауне — тратим купленный заряд, если
+    // он есть. Иначе говорим, сколько ждать.
+    if (purchase.chargesLeft <= 0) {
+      const minutes = Math.max(1, Math.ceil((readyAt - Date.now()) / 60_000));
+      throw new ShopError(`Бесплатно — через ${minutes} мин. Заряды можно докупить в магазине`);
+    }
   }
 
   const updated = await db.shopPurchase.updateMany({

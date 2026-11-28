@@ -21,6 +21,11 @@ model User {
   /// только как след прошлой валюты — по нему видно, что перевод уже сделан.
   shards         Int       @default(0)
   playtimeSec    Int       @default(0)
+  /// Привилегия: HERO, PALADIN, KING. Покупается навсегда, повышается доплатой.
+  privilege      String?
+  privilegeAt    DateTime?
+  /// Когда забран недельный набор привилегии.
+  kitClaimedAt   DateTime?
   /// Активные (не афк) секунды за сегодня и день, к которому они относятся.
   activeSecToday Int       @default(0)
   activeDay      String?
@@ -254,6 +259,9 @@ model Payment {
   status     String    @default("pending")
   /// Как игрок платил и куда с ним связаться — по этому админ ищет перевод.
   method     String?
+  /// Что покупается вместе с пополнением: «privilege:KING». VC начисляются
+  /// как обычно, а товар выдаётся тем же зачислением.
+  product    String?
   contact    String?
   comment    String?
   createdAt  DateTime  @default(now())
@@ -681,6 +689,12 @@ model ShopPurchase {
   /// Состояние товара: например, координаты дома.
   data        Json?
   boughtTimes Int       @default(1)
+  /// Бесплатное использование раз в столько секунд — так привилегия даёт
+  /// «бесконечные» телепорты. Купленные заряды при этом не сгорают: пока идёт
+  /// кулдаун, тратится заряд.
+  cooldownSec Int?
+  /// Когда было последнее бесплатное использование — от него считается кулдаун.
+  freeUsedAt  DateTime?
   createdAt   DateTime  @default(now())
   lastUsedAt  DateTime?
 
@@ -1112,8 +1126,10 @@ model PassProgress {
   user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   seasonKey String
   xp        Int     @default(0)
-  premium   Boolean @default(false)
-  premiumAt DateTime?
+  /// Ступень платной ветки: 0 — нет, 1 — бронза (до 50), 2 — серебро (до 100),
+  /// 3 — золото (до 250).
+  premiumTier Int     @default(0)
+  premiumAt   DateTime?
 
   updatedAt DateTime @updatedAt
 

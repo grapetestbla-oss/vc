@@ -52,7 +52,7 @@ public final class PassMenu implements Listener {
     private final NamespacedKey trackTag;
     private final NamespacedKey actionTag;
 
-    /** Что игрок нажал первым кликом и когда: «premium», «bundle», «level». */
+    /** Что игрок нажал первым кликом и когда: «tier:N» или «level». */
     private final Map<UUID, Map.Entry<String, Long>> confirm = new HashMap<>();
 
     public PassMenu(VanillaCorePlugin plugin, Messages messages) {
@@ -98,7 +98,7 @@ public final class PassMenu implements Listener {
     private void show(Player player, JsonObject state) {
         int from = state.get("from").getAsInt();
         int level = state.get("level").getAsInt();
-        boolean premium = state.get("premium").getAsBoolean();
+        int premiumCap = state.has("premiumCap") ? state.get("premiumCap").getAsInt() : 0;
         boolean running = state.getAsJsonObject("window").get("enabled").getAsBoolean();
 
         Holder holder = new Holder(from);
@@ -107,23 +107,26 @@ public final class PassMenu implements Listener {
         holder.inventory = inventory;
 
         inventory.setItem(0, info(state));
-        inventory.setItem(2, challenges(state));
-        inventory.setItem(4, claimAll(state.get("claimable").getAsInt()));
-        if (running && !premium) {
-            JsonObject prices = state.getAsJsonObject("prices");
-            inventory.setItem(6, button(Material.DIAMOND, "premium", "Купить премиум",
-                    NamedTextColor.AQUA, List.of(
-                            "Вся зимняя косметика и премиум-награды",
-                            "уже пройденных уровней — сразу.",
-                            "",
-                            "Цена: " + prices.get("premiumVc").getAsInt() + " VC")));
-            inventory.setItem(7, button(Material.NETHER_STAR, "bundle",
-                    "Премиум + " + prices.get("bundleLevels").getAsInt() + " уровней",
-                    NamedTextColor.LIGHT_PURPLE, List.of(
-                            "То же, что премиум, и сразу",
-                            prices.get("bundleLevels").getAsInt() + " уровней сверху.",
-                            "",
-                            "Цена: " + prices.get("bundleVc").getAsInt() + " VC")));
+        inventory.setItem(1, challenges(state));
+        inventory.setItem(2, claimAll(state.get("claimable").getAsInt()));
+        if (running && state.has("tiers")) {
+            JsonArray tiers = state.getAsJsonArray("tiers");
+            Material[] icons = {Material.COPPER_INGOT, Material.IRON_INGOT, Material.GOLD_INGOT};
+            for (int i = 0; i < tiers.size() && i < 3; i++) {
+                JsonObject tier = tiers.get(i).getAsJsonObject();
+                int number = tier.get("tier").getAsInt();
+                String title = tier.get("title").getAsString() + " пропуск";
+                int first = i == 0 ? 1 : tiers.get(i - 1).getAsJsonObject().get("cap").getAsInt() + 1;
+                String levels = "Платная ветка, уровни " + first + "–" + tier.get("cap").getAsInt();
+                if (tier.get("owned").getAsBoolean()) {
+                    inventory.setItem(4 + i, item(icons[i], title, NamedTextColor.GREEN,
+                            List.of(levels, "", "✓ Куплен"), true));
+                } else {
+                    inventory.setItem(4 + i, button(icons[i], "tier:" + number, title, NamedTextColor.AQUA,
+                            List.of(levels, "", "Цена: " + tier.get("priceVc").getAsInt() + " VC",
+                                    "Клик и ещё клик — купить")));
+                }
+            }
         }
         if (running && level < state.get("maxLevel").getAsInt()) {
             inventory.setItem(8, button(Material.EXPERIENCE_BOTTLE, "level", "Купить уровень",
@@ -148,7 +151,7 @@ public final class PassMenu implements Listener {
             inventory.setItem(27 + i, reward(row.getAsJsonArray("free"), at, "FREE",
                     reached, row.get("freeClaimed").getAsBoolean(), false));
             inventory.setItem(36 + i, reward(row.getAsJsonArray("premium"), at, "PREMIUM",
-                    reached, row.get("premiumClaimed").getAsBoolean(), !premium));
+                    reached, row.get("premiumClaimed").getAsBoolean(), at > premiumCap));
         }
 
         int max = state.get("maxLevel").getAsInt();
@@ -172,7 +175,8 @@ public final class PassMenu implements Listener {
         List<String> lore = new ArrayList<>();
         lore.add("Уровень " + level + " из " + max);
         if (level < max) lore.add(bar(xp % per, per) + "  " + (xp % per) + " / " + per);
-        lore.add(state.get("premium").getAsBoolean() ? "❄ Премиум куплен" : "Бесплатная ветка");
+        int cap = state.has("premiumCap") ? state.get("premiumCap").getAsInt() : 0;
+        lore.add(cap > 0 ? "❄ Платная ветка до " + cap + " уровня" : "Только бесплатная ветка");
         lore.add("");
         if (window.get("enabled").getAsBoolean()) {
             lore.add("День " + window.get("day").getAsInt() + " сезона.");
@@ -197,7 +201,12 @@ public final class PassMenu implements Listener {
             String next = challenge.get("period").getAsString();
             if (!next.equals(period)) {
                 if (!period.isEmpty()) lore.add("");
-                lore.add("DAILY".equals(next) ? "— Задания дня —" : "— Задания недели —");
+                lore.add(switch (next) {
+                    case "EASY" -> "— Лёгкие —";
+                    case "MEDIUM" -> "— Средние —";
+                    case "HARD" -> "— Тяжёлые —";
+                    default -> "— Задания —";
+                });
                 period = next;
             }
             boolean done = challenge.get("done").getAsBoolean();
@@ -246,7 +255,7 @@ public final class PassMenu implements Listener {
         Material material = main == null ? Material.BARRIER : iconOf(main);
 
         List<String> lore = new ArrayList<>();
-        lore.add("PREMIUM".equals(track) ? "Премиум-ветка" : "Бесплатная ветка");
+        lore.add("PREMIUM".equals(track) ? "Платная ветка" : "Бесплатная ветка");
         lore.add("");
         for (int i = 0; i < rewards.size(); i++) {
             lore.add("+ " + rewards.get(i).getAsJsonObject().get("title").getAsString());
@@ -254,7 +263,7 @@ public final class PassMenu implements Listener {
         lore.add("");
         boolean ready = reached && !claimed && !locked;
         if (claimed) lore.add("✓ Забрано");
-        else if (locked) lore.add("🔒 Нужен премиум");
+        else if (locked) lore.add("🔒 Нужен " + (level <= 50 ? "бронзовый" : level <= 100 ? "серебряный" : "золотой") + " пропуск");
         else if (ready) lore.add("Нажмите, чтобы забрать");
         else lore.add("Откроется на " + level + " уровне");
 
@@ -368,8 +377,10 @@ public final class PassMenu implements Listener {
         }
         switch (action) {
             case "claim-all" -> claim(player, null, null, holder.from);
-            case "premium", "bundle", "level" -> buy(player, action, holder.from);
-            default -> { }
+            case "level" -> buy(player, action, holder.from);
+            default -> {
+                if (action.startsWith("tier:")) buy(player, action, holder.from);
+            }
         }
     }
 
@@ -428,8 +439,13 @@ public final class PassMenu implements Listener {
 
         Map<String, Object> body = new HashMap<>();
         body.put("login", Accounts.name(player));
-        body.put("what", "level".equals(action) ? "levels" : action);
-        body.put("count", 1);
+        if ("level".equals(action)) {
+            body.put("what", "levels");
+            body.put("count", 1);
+        } else {
+            body.put("what", "tier");
+            body.put("tier", Integer.parseInt(action.substring(5)));
+        }
         plugin.api().onMain(plugin.api().post("/api/mc/pass/buy", body), response -> {
             if (!player.isOnline()) return;
             if (response.get("_status").getAsInt() != 200) {

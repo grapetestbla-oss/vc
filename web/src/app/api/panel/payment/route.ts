@@ -3,6 +3,7 @@ import { requirePanel } from "@/lib/panel";
 import { applyTransaction } from "@/lib/economy";
 import { audit, clientIp } from "@/lib/audit";
 import { payPartnerShare } from "@/lib/partnershare";
+import { fulfilProduct } from "@/lib/payments";
 
 /** Разбор заявки на пополнение. Одобряет и отклоняет только 5 уровень. */
 export async function POST(request: Request) {
@@ -84,6 +85,7 @@ export async function POST(request: Request) {
     creditedVc: payment.vcAmount,
     paymentId: payment.id,
   });
+  await fulfilProduct(payment);
 
   await audit({
     actorId: admin.id,

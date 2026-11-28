@@ -146,8 +146,21 @@ public final class ActionRunner {
     }
 
     /** Собирает предмет по описанию с сайта; большие количества режет на стаки. */
-    private List<ItemStack> build(JsonObject spec) {
+    public List<ItemStack> build(JsonObject spec) {
         List<ItemStack> result = new ArrayList<>();
+        // Реликвию собирает её механика: вид и свойства живут там же, где поведение.
+        if (spec.has("custom") && !spec.get("custom").isJsonNull()) {
+            int count = spec.has("amount") ? Math.max(1, spec.get("amount").getAsInt()) : 1;
+            for (int i = 0; i < count; i++) {
+                ItemStack relic = plugin.relics().create(spec.get("custom").getAsString(), 1);
+                if (relic == null) {
+                    plugin.getLogger().warning("Посылка: неизвестная реликвия " + spec.get("custom").getAsString());
+                    break;
+                }
+                result.add(relic);
+            }
+            return result;
+        }
         Material material = Material.matchMaterial(spec.get("material").getAsString());
         if (material == null || !material.isItem()) {
             plugin.getLogger().warning("Посылка: неизвестный предмет " + spec.get("material").getAsString());

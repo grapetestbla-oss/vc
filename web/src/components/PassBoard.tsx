@@ -11,8 +11,15 @@ const RARITY: Record<string, string> = {
   legendary: "#f5c451",
 };
 
+const TIER_NAMES = ["", "бронза", "серебро", "золото"];
+
+function isRelic(reward: PassRewardView): boolean {
+  return reward.kind === "ITEM" && reward.items.some((stack) => Boolean(stack.custom));
+}
+
 /** Значок награды: по нему шкалу читают быстрее, чем по подписям. */
 function glyph(reward: PassRewardView): string {
+  if (isRelic(reward)) return "❖";
   switch (reward.kind) {
     case "VC":
       return "◆";
@@ -39,30 +46,38 @@ function glyph(reward: PassRewardView): string {
 }
 
 function rewardColor(reward: PassRewardView): string {
+  if (isRelic(reward)) return "#ffd36e";
   if (reward.kind === "COSMETIC") return RARITY[reward.rarity ?? "common"] ?? RARITY.common;
   if (reward.kind === "ITEM") return "#9fe3ff";
   if (reward.kind === "CASE") return "#ffb36b";
   return "var(--muted)";
 }
 
+/** Какая ступень открывает платную награду этого уровня. */
+function tierFor(level: number, tiers: PassState["tiers"]): string {
+  const tier = tiers.find((entry) => level <= entry.cap);
+  return tier ? TIER_NAMES[tier.tier] : "";
+}
+
 function Cell({
   rewards,
   claimed,
   reached,
-  locked,
+  lockedBy,
   busy,
   onClaim,
 }: {
   rewards: PassRewardView[];
   claimed: boolean;
   reached: boolean;
-  /** Премиум не куплен: награда видна, но закрыта замком. */
-  locked: boolean;
+  /** Название ступени, которой не хватает; пусто — награда доступна. */
+  lockedBy: string;
   busy: boolean;
   onClaim: () => void;
 }) {
-  const ready = reached && !claimed && !locked;
+  const ready = reached && !claimed && !lockedBy;
   const main = rewards[0];
+  const relic = rewards.some(isRelic);
   return (
     <button
       type="button"
@@ -70,19 +85,20 @@ function Cell({
       onClick={onClaim}
       title={rewards.map((reward) => reward.title).join(" + ")}
       className="pass-cell"
-      data-state={claimed ? "claimed" : ready ? "ready" : locked ? "locked" : "future"}
+      data-state={claimed ? "claimed" : ready ? "ready" : lockedBy ? "locked" : "future"}
+      data-relic={relic}
       style={{ ["--accent" as string]: main ? rewardColor(main) : "var(--muted)" }}
     >
       <span className="pass-cell-glyph">{main ? glyph(main) : "·"}</span>
-      <span className="pass-cell-title">
-        {rewards.map((reward) => reward.title).join(" + ")}
-      </span>
+      <span className="pass-cell-title">{rewards.map((reward) => reward.title).join(" + ")}</span>
       <span className="pass-cell-status">
-        {claimed ? "✓ забрано" : ready ? "Забрать" : locked ? "🔒 премиум" : ""}
+        {claimed ? "✓ забрано" : ready ? "Забрать" : lockedBy ? `🔒 ${lockedBy}` : ""}
       </span>
     </button>
   );
 }
+
+const DIFFICULTY: Record<string, string> = { EASY: "Лёгкие", MEDIUM: "Средние", HARD: "Тяжёлые" };
 
 export default function PassBoard({ initial, signedIn }: { initial: PassState; signedIn: boolean }) {
   const router = useRouter();
@@ -135,26 +151,26 @@ export default function PassBoard({ initial, signedIn }: { initial: PassState; s
     });
   }
 
-  function buy(what: "premium" | "bundle" | "levels") {
-    const price =
-      what === "premium"
-        ? state.prices.premiumVc
-        : what === "bundle"
-          ? state.prices.bundleVc
-          : state.prices.levelVc * levelsToBuy;
-    if (!window.confirm(`Списать ${price.toLocaleString("ru")} VC?`)) return;
-    void call("/api/pass/buy", { what, count: levelsToBuy }, () =>
-      what === "levels" ? `Уровни куплены: +${levelsToBuy}` : "Премиум-ветка открыта — забирайте награды",
-    );
+  function buyTier(tier: number, price: number, title: string) {
+    if (!window.confirm(`${title} пропуск за ${price.toLocaleString("ru")} VC?`)) return;
+    void call("/api/pass/buy", { what: "tier", tier }, () => `${title} пропуск открыт — забирайте награды`);
   }
 
-  const challenges = useMemo(
-    () => ({
-      daily: state.challenges.filter((challenge) => challenge.period === "DAILY"),
-      weekly: state.challenges.filter((challenge) => challenge.period === "WEEKLY"),
-    }),
+  function buyLevels() {
+    const price = state.prices.levelVc * levelsToBuy;
+    if (!window.confirm(`Списать ${price.toLocaleString("ru")} VC?`)) return;
+    void call("/api/pass/buy", { what: "levels", count: levelsToBuy }, () => `Уровни куплены: +${levelsToBuy}`);
+  }
+
+  const groups = useMemo(
+    () =>
+      (["EASY", "MEDIUM", "HARD"] as const).map((difficulty) => ({
+        difficulty,
+        list: state.challenges.filter((challenge) => challenge.period === difficulty),
+      })),
     [state.challenges],
   );
+  const doneToday = state.challenges.filter((challenge) => challenge.done).length;
 
   return (
     <div className="space-y-10">
@@ -166,7 +182,11 @@ export default function PassBoard({ initial, signedIn }: { initial: PassState; s
               {state.level}
               <span className="muted text-2xl font-medium"> / {state.maxLevel}</span>
             </p>
-            {state.premium && <span className="pass-badge">❄ Премиум</span>}
+            {state.premiumTier > 0 && (
+              <span className="pass-badge" data-tier={state.premiumTier}>
+                ❄ {state.tiers[state.premiumTier - 1]?.title} пропуск · до {state.premiumCap} уровня
+              </span>
+            )}
           </div>
           {signedIn && state.claimable > 0 && (
             <button className="btn" disabled={busy} onClick={() => claim()}>
@@ -192,41 +212,59 @@ export default function PassBoard({ initial, signedIn }: { initial: PassState; s
       </section>
 
       {signedIn && seasonOn && (
-        <section className="grid gap-4 md:grid-cols-3">
-          {!state.premium && (
-            <>
-              <article className="panel pass-offer flex flex-col gap-3 p-5">
-                <p className="eyebrow">Премиум-ветка</p>
-                <h3 className="text-xl font-semibold">Вся зимняя косметика</h3>
-                <p className="muted text-sm">
-                  Медвежонок Умка, северное сияние, ледяная корона, титул «Повелитель стужи» и ещё
-                  три сотни наград. Уже пройденные уровни отдаются сразу.
-                </p>
-                <button className="btn mt-auto" disabled={busy} onClick={() => buy("premium")}>
-                  {state.prices.premiumVc.toLocaleString("ru")} VC
-                </button>
-              </article>
-              <article className="panel pass-offer pass-offer-hot flex flex-col gap-3 p-5">
-                <p className="eyebrow">Премиум + {state.prices.bundleLevels} уровней</p>
-                <h3 className="text-xl font-semibold">Быстрый старт</h3>
-                <p className="muted text-sm">
-                  То же, что премиум, и сразу {state.prices.bundleLevels} уровней сверху. Отдельно уровни
-                  стоили бы {(state.prices.bundleLevels * state.prices.levelVc).toLocaleString("ru")} VC.
-                </p>
-                <button className="btn mt-auto" disabled={busy} onClick={() => buy("bundle")}>
-                  {state.prices.bundleVc.toLocaleString("ru")} VC
-                </button>
-              </article>
-            </>
-          )}
-          <article className="panel flex flex-col gap-3 p-5">
-            <p className="eyebrow">Уровни</p>
-            <h3 className="text-xl font-semibold">Догнать друзей</h3>
-            <p className="muted text-sm">
-              {state.prices.levelVc} VC за уровень. Начатый уровень не сгорает: покупка добавляет ровно
-              уровень опыта.
-            </p>
-            <div className="mt-auto flex items-center gap-2">
+        <section className="space-y-4">
+          <h2 className="text-2xl font-semibold">Платная ветка</h2>
+          <div className="grid gap-4 md:grid-cols-3">
+            {state.tiers.map((tier, index) => {
+              const from = index === 0 ? 1 : state.tiers[index - 1].cap + 1;
+              const direct = tier.tier === 3 && state.premiumTier === 0;
+              return (
+                <article
+                  key={tier.tier}
+                  className="panel pass-offer flex flex-col gap-3 p-5"
+                  data-tier={tier.tier}
+                  data-owned={tier.owned}
+                >
+                  <p className="eyebrow">
+                    Уровни {from}–{tier.cap}
+                  </p>
+                  <h3 className="text-xl font-semibold">{tier.title} пропуск</h3>
+                  <p className="muted text-sm">
+                    {tier.tier === 1 &&
+                      "Ледяные коньки, топор лесоруба и бур 3×3 на месяц раньше бесплатной ветки, снежный волчонок, магнит."}
+                    {tier.tier === 2 &&
+                      "Вечный фонарь, свитки возврата, страховки инвентаря, хрустальная аура, кейсы легенд."}
+                    {tier.tier === 3 &&
+                      "До самого финала: «Сердце зимы», медвежонок Умка, ледяная корона, неломающиеся крылья и тотем стужи."}
+                    {direct && " Сразу всю ветку — дешевле, чем по ступеням."}
+                  </p>
+                  {tier.owned ? (
+                    <span className="mt-auto text-sm" style={{ color: "var(--ice)" }}>
+                      ✓ Куплен
+                    </span>
+                  ) : (
+                    <button
+                      className="btn mt-auto"
+                      disabled={busy}
+                      onClick={() => buyTier(tier.tier, tier.priceVc ?? 0, tier.title)}
+                    >
+                      {state.premiumTier > 0 && tier.tier > state.premiumTier ? "Доплатить " : ""}
+                      {(tier.priceVc ?? 0).toLocaleString("ru")} VC
+                    </button>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+          <article className="panel flex flex-wrap items-center gap-4 p-5">
+            <div className="min-w-0 flex-1">
+              <h3 className="font-semibold">Догнать друзей</h3>
+              <p className="muted text-sm">
+                {state.prices.levelVc} VC за уровень. Начатый уровень не сгорает: покупка добавляет ровно
+                уровень опыта.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
               {[1, 5, 10].map((count) => (
                 <button
                   key={count}
@@ -238,7 +276,7 @@ export default function PassBoard({ initial, signedIn }: { initial: PassState; s
                   +{count}
                 </button>
               ))}
-              <button className="btn ml-auto" disabled={busy} onClick={() => buy("levels")}>
+              <button className="btn" disabled={busy} onClick={buyLevels}>
                 {(state.prices.levelVc * levelsToBuy).toLocaleString("ru")} VC
               </button>
             </div>
@@ -247,46 +285,58 @@ export default function PassBoard({ initial, signedIn }: { initial: PassState; s
       )}
 
       {seasonOn && (
-        <section className="grid gap-6 md:grid-cols-2">
-          {(["daily", "weekly"] as const).map((period) => (
-            <div key={period} className="space-y-3">
-              <h2 className="text-2xl font-semibold">
-                {period === "daily" ? "Задания дня" : "Задания недели"}
-              </h2>
-              <p className="muted text-sm">
-                {period === "daily"
-                  ? "Обновляются в полночь по Москве. Одни на весь сервер."
-                  : `Неделя ${state.window.week}. Обновляются раз в семь дней.`}
-              </p>
-              {challenges[period].map((challenge) => {
-                const percent = Math.min(100, Math.round((challenge.amount / challenge.target) * 100));
-                return (
-                  <article key={challenge.key} className="panel p-4" style={{ opacity: challenge.done ? 0.6 : 1 }}>
-                    <div className="flex items-baseline justify-between gap-3">
-                      <h3 className="font-semibold">{challenge.done ? "✓ " : ""}{challenge.title}</h3>
-                      <span className="text-sm" style={{ color: "var(--ice)" }}>
-                        +{challenge.xp.toLocaleString("ru")} опыта
-                      </span>
-                    </div>
-                    <div className="pass-bar mt-3 h-1.5">
-                      <div style={{ width: `${percent}%` }} />
-                    </div>
-                    <p className="muted mt-1 text-xs">
-                      {challenge.amount.toLocaleString("ru")} из {challenge.target.toLocaleString("ru")}
-                      {challenge.goal === "DELIVER" && !challenge.done && " · сдать в игре: /pass сдать"}
-                    </p>
-                  </article>
-                );
-              })}
-            </div>
-          ))}
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <h2 className="text-2xl font-semibold">Задания дня</h2>
+            <p className="muted text-sm">
+              Выполнено {doneToday} из {state.challenges.length}. Обновляются в полночь по Москве, одни на весь
+              сервер.
+            </p>
+          </div>
+          <div className="grid gap-6 md:grid-cols-3">
+            {groups.map(({ difficulty, list }) => (
+              <div key={difficulty} className="space-y-3">
+                <p className="eyebrow">{DIFFICULTY[difficulty]}</p>
+                {list.map((challenge) => {
+                  const percent = Math.min(100, Math.round((challenge.amount / challenge.target) * 100));
+                  return (
+                    <article
+                      key={challenge.key}
+                      className="panel p-4"
+                      data-difficulty={difficulty}
+                      style={{ opacity: challenge.done ? 0.6 : 1 }}
+                    >
+                      <div className="flex items-baseline justify-between gap-3">
+                        <h3 className="font-semibold">
+                          {challenge.done ? "✓ " : ""}
+                          {challenge.title}
+                        </h3>
+                        <span className="whitespace-nowrap text-sm" style={{ color: "var(--ice)" }}>
+                          +{challenge.xp.toLocaleString("ru")}
+                        </span>
+                      </div>
+                      <div className="pass-bar mt-3 h-1.5">
+                        <div style={{ width: `${percent}%` }} />
+                      </div>
+                      <p className="muted mt-1 text-xs">
+                        {challenge.amount.toLocaleString("ru")} из {challenge.target.toLocaleString("ru")}
+                        {challenge.goal === "DELIVER" && !challenge.done && " · сдать в игре: /pass сдать"}
+                      </p>
+                    </article>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
         </section>
       )}
 
       <section className="space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <h2 className="text-2xl font-semibold">Награды</h2>
-          <p className="muted text-sm">Сверху бесплатная ветка, снизу премиум. Прокрутите вбок.</p>
+          <p className="muted text-sm">
+            Сверху бесплатная ветка, снизу платная. ❖ — реликвии, предметы, которых нет в ванилле.
+          </p>
         </div>
         <div ref={track} className="pass-track">
           {state.levels.map((row: PassLevelView) => {
@@ -304,7 +354,7 @@ export default function PassBoard({ initial, signedIn }: { initial: PassState; s
                   rewards={row.free}
                   claimed={row.freeClaimed}
                   reached={reached && signedIn}
-                  locked={false}
+                  lockedBy=""
                   busy={busy}
                   onClaim={() => claim(row.level, "FREE")}
                 />
@@ -312,7 +362,7 @@ export default function PassBoard({ initial, signedIn }: { initial: PassState; s
                   rewards={row.premium}
                   claimed={row.premiumClaimed}
                   reached={reached && signedIn}
-                  locked={!state.premium}
+                  lockedBy={row.level > state.premiumCap ? tierFor(row.level, state.tiers) : ""}
                   busy={busy}
                   onClaim={() => claim(row.level, "PREMIUM")}
                 />

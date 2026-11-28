@@ -1,14 +1,14 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { currentUser } from "@/lib/session";
-import { passState, XP_PER_ACTIVE_MINUTE, XP_PER_VOTE, DAILY_XP, WEEKLY_XP } from "@/lib/pass";
+import { passState, XP_PER_ACTIVE_MINUTE, XP_PER_VOTE } from "@/lib/pass";
 import PassBoard from "@/components/PassBoard";
 
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Зимний пропуск — VanillaCraft",
-  description: "Триста уровней зимы: косметика, предметы и кейсы за игру. Бесплатная и премиум-ветка.",
+  description: "Двести пятьдесят уровней зимы: реликвии, косметика и кейсы за игру. Бесплатная и платная ветка.",
 };
 
 function date(ms: number): string {
@@ -34,15 +34,15 @@ export default async function PassPage() {
         </p>
         <h1 className="fade-up pass-title text-4xl font-bold tracking-tight md:text-6xl">Зимний пропуск</h1>
         <p className="fade-up muted max-w-2xl">
-          Триста уровней на всю зиму — с {date(window.startsAt)} по {date(window.endsAt - 1)}. Опыт
-          идёт за игру ({XP_PER_ACTIVE_MINUTE} в минуту, афк не в счёт), за задания дня (+{DAILY_XP}) и
-          недели (+{WEEKLY_XP.toLocaleString("ru")}) и за голос в мониторинге (+{XP_PER_VOTE}). Каждые{" "}
-          {state.xpPerLevel.toLocaleString("ru")} опыта — новый уровень.
+          {state.maxLevel} уровней на всю зиму — с {date(window.startsAt)} по {date(window.endsAt - 1)}.
+          Каждый день девять заданий: три лёгких на пять минут, четыре средних и два тяжёлых, за которые
+          дают почти уровень. Ещё опыт идёт за игру ({XP_PER_ACTIVE_MINUTE} в минуту, афк не в счёт) и за
+          голос в мониторинге (+{XP_PER_VOTE.toLocaleString("ru")}).
         </p>
         <p className="fade-up muted max-w-2xl text-sm">
-          Всё, что помогает выживать — элитры, тотемы, зачарованные алмазы, — лежит в бесплатной
-          ветке и зарабатывается игрой. Премиум даёт зимнюю косметику, кейсы и удобства: донат на
-          сервере по-прежнему не продаёт силу.
+          В пропуске — реликвии, которых нет в ванилле: бур 3×3, топор лесоруба, магнит, ледяные коньки,
+          вечный фонарь. Каждая есть в обеих ветках, в платной — раньше. Финал на {state.maxLevel} уровне:
+          «Сердце зимы» в бесплатной ветке, неломающиеся крылья и тотем стужи — в платной.
         </p>
         {!user && (
           <p className="fade-up muted text-sm">

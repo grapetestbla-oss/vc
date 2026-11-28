@@ -2,6 +2,7 @@ import { db } from "./db";
 import { applyTransaction, InsufficientFunds } from "./economy";
 import { levelFromPlaytime } from "./levels";
 import { ShopError } from "./shop";
+import { privilegeHomes } from "./privileges";
 
 /**
  * Точки дома.
@@ -56,7 +57,7 @@ export async function homeCapacity(userId: string): Promise<HomeCapacity> {
   const [user, purchase, used] = await Promise.all([
     db.user.findUniqueOrThrow({
       where: { id: userId },
-      select: { playtimeSec: true, homeSlots: true },
+      select: { playtimeSec: true, homeSlots: true, privilege: true },
     }),
     db.shopPurchase.findUnique({
       where: { userId_itemKey: { userId, itemKey: HOME_ITEM_KEY } },
@@ -76,7 +77,9 @@ export async function homeCapacity(userId: string): Promise<HomeCapacity> {
     base,
     bought,
     unlocked,
-    total: (base ? 1 : 0) + bought,
+    // Дома привилегии идут сверх купленных и уровнем не ограничены: за них
+    // заплачено рублями, а не прокачкой.
+    total: (base ? 1 : 0) + bought + privilegeHomes(user.privilege),
     used,
     nextPrice: canBuyMore ? slotPrice(bought + 1) : null,
     nextLevel: base && bought >= unlocked ? (bought + 1) * LEVELS_PER_SLOT : null,

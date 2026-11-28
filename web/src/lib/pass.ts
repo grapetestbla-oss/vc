@@ -4,44 +4,43 @@ import { audit } from "./audit";
 import { applyTransaction, InsufficientFunds } from "./economy";
 import { grantCosmetic } from "./cosmetics";
 import { notifyServer } from "./shop";
+import { passXpMultiplier } from "./privileges";
 import {
   PASS_LEVELS,
   PASS_REWARDS,
+  PASS_TIERS,
   rewardsAt,
+  tierCap,
   type PassReward,
   type PassTrack,
 } from "./passRewards";
 import type { QuestGoal } from "./quests";
 
 /**
- * Зимний боевой пропуск: триста уровней на три месяца, бесплатная и
- * премиум-ветка.
+ * Зимний боевой пропуск: двести пятьдесят уровней на три месяца, бесплатная
+ * ветка и платная, которая открывается ступенями — бронза, серебро, золото.
  *
  * Опыт идёт из трёх мест: активная игра (афк не в счёт — как и у дневной
- * нормы), задания дня и недели, голос в мониторинге. Уровень не хранится, он
- * считается из опыта: тысяча опыта на уровень, ровно и без кривых. Плоская
+ * нормы), девять заданий дня и голос в мониторинге. Уровень не хранится, он
+ * считается из опыта: четыре тысячи на уровень, ровно и без кривых. Плоская
  * шкала честнее «последние уровни в пять раз дороже»: игрок сам видит, сколько
- * ему осталось, а не открывает это на двухсотом уровне.
+ * ему осталось.
  *
- * Расчёт темпа: два часа игры и все задания — около шести уровней в день,
- * пропуск закрывается недель за семь-восемь. Час в день и только ежедневные —
- * около двухсот уровней к концу зимы. До трёхсотого доходят те, кто играет
- * всерьёз, но и средний игрок забирает почти все крупные награды.
+ * Расчёт темпа: все девять заданий и два часа игры — около семнадцати тысяч
+ * опыта, четыре уровня в день, финал недель через девять. Только лёгкие и пара
+ * средних — около ста двадцати уровней к концу зимы. До двухсот пятидесятого
+ * доходят те, кто заходит каждый день, — ради этого финал и сделан таким.
  */
 
 export const PASS_SEASON = "winter-2026";
 export const PASS_NAME = "Зимний пропуск";
-export const XP_PER_LEVEL = 1000;
+export const XP_PER_LEVEL = 4000;
 export const MAX_XP = PASS_LEVELS * XP_PER_LEVEL;
 
 /** Опыт за минуту активной игры. */
 export const XP_PER_ACTIVE_MINUTE = 10;
 /** Опыт за голос в мониторинге: заодно поднимает сервер в списке. */
-export const XP_PER_VOTE = 300;
-export const DAILY_COUNT = 3;
-export const DAILY_XP = 600;
-export const WEEKLY_COUNT = 5;
-export const WEEKLY_XP = 3000;
+export const XP_PER_VOTE = 1000;
 
 const SETTING_KEY = "winter_pass";
 
@@ -59,13 +58,30 @@ function envInt(name: string, fallback: number): number {
   return Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
+/**
+ * Цены ступеней в VC. Ступени покупаются по порядку, а золото можно взять
+ * сразу — дешевле, чем тремя покупками: кто решился на весь пропуск, не
+ * должен переплачивать за то, что не брал бронзу отдельно.
+ */
 export function passPrices() {
   return {
-    premiumVc: envInt("PASS_PREMIUM_VC", 990),
-    bundleVc: envInt("PASS_BUNDLE_VC", 2490),
-    bundleLevels: envInt("PASS_BUNDLE_LEVELS", 25),
-    levelVc: envInt("PASS_LEVEL_VC", 150),
+    steps: [
+      envInt("PASS_BRONZE_VC", 500),
+      envInt("PASS_SILVER_VC", 500),
+      envInt("PASS_GOLD_VC", 700),
+    ],
+    goldDirectVc: envInt("PASS_GOLD_DIRECT_VC", 1400),
+    levelVc: envInt("PASS_LEVEL_VC", 100),
   };
+}
+
+/** Сколько стоит дойти от текущей ступени до нужной. */
+export function tierPrice(current: number, target: number): number {
+  const prices = passPrices();
+  if (current === 0 && target === 3) return prices.goldDirectVc;
+  let sum = 0;
+  for (let step = current + 1; step <= target; step++) sum += prices.steps[step - 1];
+  return sum;
 }
 
 export class PassError extends Error {}
@@ -158,6 +174,7 @@ type ChallengeSeed = {
   goal: QuestGoal;
   tokens: string[];
   target: number;
+  xp: number;
 };
 
 const LOGS = [
@@ -172,44 +189,61 @@ const HOT_FOOD = [
 ];
 const SNOW = ["SNOW", "SNOW_BLOCK", "POWDER_SNOW"];
 const ICE = ["ICE", "PACKED_ICE", "BLUE_ICE"];
+const NETHER = ["BLAZE", "WITHER_SKELETON", "PIGLIN", "HOGLIN", "MAGMA_CUBE", "GHAST", "ZOGLIN"];
+
+export type Difficulty = "EASY" | "MEDIUM" | "HARD";
+
+/** Сколько заданий каждой сложности в день: три лёгких, четыре средних, два тяжёлых. */
+export const DAILY_PLAN: Record<Difficulty, number> = { EASY: 3, MEDIUM: 4, HARD: 2 };
 
 /**
- * Задания дня — короткие, на вечер. Одни и те же для всего сервера: «сегодня
- * все рубят ель» — повод встретиться в лесу и поговорить в чате, а у каждого
- * своё задание такого повода не даёт.
+ * Пулы заданий дня. Задания одни на весь сервер: «сегодня все рубят ель» —
+ * повод встретиться в лесу и поговорить в чате, а у каждого своё задание
+ * такого повода не даёт.
+ *
+ * Лёгкие — на пять минут, чтобы зайти было за чем даже без времени на игру.
+ * Средние — на вечер, опыт по трудности. Тяжёлые — ради них и садятся играть:
+ * два тяжёлых в день дают почти уровень.
  */
-const DAILY_POOL: ChallengeSeed[] = [
-  { id: "snow", title: "Расчистить снег", goal: "BREAK", tokens: SNOW, target: 128 },
-  { id: "ice", title: "Ледоруб", goal: "BREAK", tokens: ICE, target: 48 },
-  { id: "spruce", title: "Ель на дрова", goal: "BREAK", tokens: ["SPRUCE_LOG"], target: 96 },
-  { id: "night", title: "Ночные гости", goal: "KILL", tokens: HOSTILE, target: 40 },
-  { id: "strays", title: "Зимние лучники", goal: "KILL", tokens: ["STRAY", "SKELETON"], target: 20 },
-  { id: "dinner", title: "Горячий ужин", goal: "DELIVER", tokens: HOT_FOOD, target: 64 },
-  { id: "lanterns", title: "Свет в окнах", goal: "CRAFT", tokens: ["LANTERN", "SOUL_LANTERN"], target: 16 },
-  { id: "campfire", title: "У костра", goal: "CRAFT", tokens: ["CAMPFIRE", "SOUL_CAMPFIRE"], target: 6 },
-  { id: "cookies", title: "Печенье к празднику", goal: "CRAFT", tokens: ["COOKIE"], target: 64 },
-  { id: "cake", title: "Праздничный торт", goal: "CRAFT", tokens: ["CAKE"], target: 2 },
-  { id: "coal", title: "Уголь в печку", goal: "BREAK", tokens: ["COAL_ORE", "DEEPSLATE_COAL_ORE"], target: 48 },
-  { id: "iron", title: "Железо на коньки", goal: "BREAK", tokens: ["IRON_ORE", "DEEPSLATE_IRON_ORE"], target: 32 },
-  { id: "snowballs", title: "Снежки для битвы", goal: "DELIVER", tokens: ["SNOWBALL"], target: 128 },
-  { id: "rockets", title: "Салют", goal: "CRAFT", tokens: ["FIREWORK_ROCKET"], target: 32 },
-  { id: "creepers", title: "Тихая ночь", goal: "KILL", tokens: ["CREEPER"], target: 12 },
-];
-
-/** Задания недели — на несколько вечеров, за них основная часть опыта. */
-const WEEKLY_POOL: ChallengeSeed[] = [
-  { id: "firewood", title: "Дрова на всю зиму", goal: "BREAK", tokens: LOGS, target: 1000 },
-  { id: "diamonds", title: "Алмазы под снегом", goal: "BREAK", tokens: ["DIAMOND_ORE", "DEEPSLATE_DIAMOND_ORE"], target: 24 },
-  { id: "longnight", title: "Долгая ночь", goal: "KILL", tokens: HOSTILE, target: 400 },
-  { id: "nether", title: "Погреться в Нижнем мире", goal: "KILL", tokens: ["BLAZE", "WITHER_SKELETON", "PIGLIN", "HOGLIN", "MAGMA_CUBE", "GHAST", "ZOGLIN"], target: 150 },
-  { id: "salute", title: "Новогодний салют", goal: "CRAFT", tokens: ["FIREWORK_ROCKET"], target: 256 },
-  { id: "feast", title: "Праздничный стол", goal: "DELIVER", tokens: HOT_FOOD, target: 384 },
-  { id: "iceroad", title: "Ледяная дорога", goal: "BREAK", tokens: ICE, target: 512 },
-  { id: "plow", title: "Снегоуборщик", goal: "BREAK", tokens: SNOW, target: 1024 },
-  { id: "endermen", title: "Гости из Края", goal: "KILL", tokens: ["ENDERMAN"], target: 50 },
-  { id: "debris", title: "Глубже льда", goal: "BREAK", tokens: ["ANCIENT_DEBRIS"], target: 8 },
-  { id: "lights", title: "Огни в городе", goal: "CRAFT", tokens: ["LANTERN", "SOUL_LANTERN", "CAMPFIRE", "SOUL_CAMPFIRE"], target: 64 },
-];
+const POOLS: Record<Difficulty, ChallengeSeed[]> = {
+  EASY: [
+    { id: "snow", title: "Слепить сугроб", goal: "BREAK", tokens: SNOW, target: 32, xp: 250 },
+    { id: "logs", title: "Охапка дров", goal: "BREAK", tokens: LOGS, target: 16, xp: 250 },
+    { id: "guests", title: "Незваные гости", goal: "KILL", tokens: HOSTILE, target: 5, xp: 300 },
+    { id: "snack", title: "Перекус", goal: "DELIVER", tokens: HOT_FOOD, target: 8, xp: 250 },
+    { id: "torches", title: "Факелы на зиму", goal: "CRAFT", tokens: ["TORCH"], target: 16, xp: 200 },
+    { id: "coal", title: "Уголь в печку", goal: "BREAK", tokens: ["COAL_ORE", "DEEPSLATE_COAL_ORE"], target: 8, xp: 250 },
+    { id: "bread", title: "Свежий хлеб", goal: "CRAFT", tokens: ["BREAD"], target: 6, xp: 200 },
+    { id: "snowballs", title: "Снежки", goal: "DELIVER", tokens: ["SNOWBALL"], target: 16, xp: 200 },
+    { id: "campfire", title: "Свой костёр", goal: "CRAFT", tokens: ["CAMPFIRE", "SOUL_CAMPFIRE"], target: 1, xp: 300 },
+  ],
+  MEDIUM: [
+    { id: "spruce", title: "Ель на дрова", goal: "BREAK", tokens: ["SPRUCE_LOG"], target: 128, xp: 1500 },
+    { id: "ice", title: "Ледоруб", goal: "BREAK", tokens: ICE, target: 96, xp: 1500 },
+    { id: "night", title: "Ночные гости", goal: "KILL", tokens: HOSTILE, target: 50, xp: 2000 },
+    { id: "strays", title: "Зимние лучники", goal: "KILL", tokens: ["STRAY", "SKELETON"], target: 25, xp: 1500 },
+    { id: "iron", title: "Железо на коньки", goal: "BREAK", tokens: ["IRON_ORE", "DEEPSLATE_IRON_ORE"], target: 48, xp: 2000 },
+    { id: "dinner", title: "Горячий ужин", goal: "DELIVER", tokens: HOT_FOOD, target: 64, xp: 1500 },
+    { id: "lanterns", title: "Свет в окнах", goal: "CRAFT", tokens: ["LANTERN", "SOUL_LANTERN"], target: 16, xp: 1200 },
+    { id: "cookies", title: "Печенье к празднику", goal: "CRAFT", tokens: ["COOKIE"], target: 64, xp: 1000 },
+    { id: "cake", title: "Праздничный торт", goal: "CRAFT", tokens: ["CAKE"], target: 3, xp: 1500 },
+    { id: "rockets", title: "Салют", goal: "CRAFT", tokens: ["FIREWORK_ROCKET"], target: 64, xp: 2000 },
+    { id: "creepers", title: "Тихая ночь", goal: "KILL", tokens: ["CREEPER"], target: 15, xp: 2500 },
+    { id: "endermen", title: "Гости из Края", goal: "KILL", tokens: ["ENDERMAN"], target: 10, xp: 3000 },
+    { id: "nether", title: "Погреться в Нижнем мире", goal: "KILL", tokens: NETHER, target: 40, xp: 3000 },
+    { id: "plow", title: "Снегоуборщик", goal: "BREAK", tokens: SNOW, target: 512, xp: 2500 },
+  ],
+  HARD: [
+    { id: "diamonds", title: "Алмазы под снегом", goal: "BREAK", tokens: ["DIAMOND_ORE", "DEEPSLATE_DIAMOND_ORE"], target: 16, xp: 4000 },
+    { id: "longnight", title: "Долгая ночь", goal: "KILL", tokens: HOSTILE, target: 200, xp: 3500 },
+    { id: "firewood", title: "Дрова на всю зиму", goal: "BREAK", tokens: LOGS, target: 640, xp: 3500 },
+    { id: "debris", title: "Глубже льда", goal: "BREAK", tokens: ["ANCIENT_DEBRIS"], target: 4, xp: 4000 },
+    { id: "blazes", title: "Огонь против холода", goal: "KILL", tokens: ["BLAZE"], target: 40, xp: 4000 },
+    { id: "feast", title: "Праздничный стол", goal: "DELIVER", tokens: HOT_FOOD, target: 256, xp: 3500 },
+    { id: "iceroad", title: "Ледяная дорога", goal: "BREAK", tokens: ICE, target: 512, xp: 3500 },
+    { id: "wither", title: "Чёрные кости", goal: "KILL", tokens: ["WITHER_SKELETON"], target: 20, xp: 4000 },
+  ],
+};
 
 /** FNV-1a: детерминированный выбор заданий без хранения расписания в базе. */
 function hash(text: string): number {
@@ -236,7 +270,8 @@ export type PassChallenge = {
   tokens: string[];
   target: number;
   xp: number;
-  period: "DAILY" | "WEEKLY";
+  /** Сложность. Поле зовётся period по старой памяти плагина: он группирует по нему меню. */
+  period: Difficulty;
   /** Открыто ли задание: сезон идёт. */
   open: boolean;
   amount: number;
@@ -244,33 +279,29 @@ export type PassChallenge = {
 };
 
 /**
- * Задания текущего дня и недели. Ключ включает номер дня или недели: вчерашний
+ * Задания текущего дня. Ключ включает номер дня: вчерашний
  * прогресс не переезжает в сегодняшнее задание, и обнулять ничего не нужно —
  * завтра просто будет другой ключ.
  */
 export function challengesFor(window: PassWindow): Omit<PassChallenge, "amount" | "done">[] {
   if (!window.enabled) return [];
-  const daily = pick(DAILY_POOL, DAILY_COUNT, `${PASS_SEASON}:d${window.day}`).map((seed) => ({
-    key: `pass:d${window.day}:${seed.id}`,
-    title: seed.title,
-    goal: seed.goal,
-    tokens: seed.tokens,
-    target: seed.target,
-    xp: DAILY_XP,
-    period: "DAILY" as const,
-    open: true,
-  }));
-  const weekly = pick(WEEKLY_POOL, WEEKLY_COUNT, `${PASS_SEASON}:w${window.week}`).map((seed) => ({
-    key: `pass:w${window.week}:${seed.id}`,
-    title: seed.title,
-    goal: seed.goal,
-    tokens: seed.tokens,
-    target: seed.target,
-    xp: WEEKLY_XP,
-    period: "WEEKLY" as const,
-    open: true,
-  }));
-  return [...daily, ...weekly];
+  const list: Omit<PassChallenge, "amount" | "done">[] = [];
+  for (const difficulty of ["EASY", "MEDIUM", "HARD"] as Difficulty[]) {
+    const seeds = pick(POOLS[difficulty], DAILY_PLAN[difficulty], `${PASS_SEASON}:d${window.day}:${difficulty}`);
+    for (const seed of seeds) {
+      list.push({
+        key: `pass:d${window.day}:${seed.id}`,
+        title: seed.title,
+        goal: seed.goal,
+        tokens: seed.tokens,
+        target: seed.target,
+        xp: seed.xp,
+        period: difficulty,
+        open: true,
+      });
+    }
+  }
+  return list;
 }
 
 export async function challengeStates(userId: string | null, window: PassWindow): Promise<PassChallenge[]> {
@@ -351,7 +382,7 @@ export async function advanceChallenge(options: {
         claimedAt: completed ? new Date() : null,
       },
     });
-    if (completed) await addXpIn(tx, options.userId, challenge.xp);
+    const gained = completed ? await addXpIn(tx, options.userId, challenge.xp) : null;
 
     return {
       key: challenge.key,
@@ -361,14 +392,17 @@ export async function advanceChallenge(options: {
       completed,
       rewardCase: null,
       cooldownSec: 0,
-      xp: completed ? challenge.xp : 0,
+      xp: gained?.gained ?? 0,
     };
   });
 }
 
 // ───────────────────────────────── опыт ────────────────────────────────────
 
-async function addXpIn(tx: Prisma.TransactionClient, userId: string, amount: number) {
+async function addXpIn(tx: Prisma.TransactionClient, userId: string, raw: number, boost = true) {
+  // Надбавка привилегии — только к заработанному игрой: купленные уровни и
+  // так ровно уровни, умножать их было бы странно.
+  const amount = boost ? Math.floor(raw * (await passXpMultiplier(tx, userId))) : raw;
   const before = await tx.passProgress.findUnique({
     where: { userId_seasonKey: { userId, seasonKey: PASS_SEASON } },
     select: { xp: true },
@@ -378,14 +412,19 @@ async function addXpIn(tx: Prisma.TransactionClient, userId: string, amount: num
     update: { xp: { increment: amount } },
     create: { userId, seasonKey: PASS_SEASON, xp: amount },
   });
-  // Сверх трёхсотого уровня опыт не копим: число в профиле должно совпадать с
+  // Сверх последнего уровня опыт не копим: число в профиле должно совпадать с
   // тем, что видно на шкале, а не расти до миллиона.
   if (saved.xp > MAX_XP) {
     await tx.passProgress.update({ where: { id: saved.id }, data: { xp: MAX_XP } });
   }
   const levelBefore = levelFromXp(before?.xp ?? 0);
   const levelAfter = levelFromXp(Math.min(saved.xp, MAX_XP));
-  return { xp: Math.min(saved.xp, MAX_XP), level: levelAfter, leveledUp: levelAfter > levelBefore };
+  return {
+    xp: Math.min(saved.xp, MAX_XP),
+    gained: amount,
+    level: levelAfter,
+    leveledUp: levelAfter > levelBefore,
+  };
 }
 
 /**
@@ -431,7 +470,13 @@ export type PassState = {
   maxLevel: number;
   xp: number;
   level: number;
+  /** Куплена ли хоть одна ступень. */
   premium: boolean;
+  premiumTier: number;
+  /** До какого уровня открыта платная ветка. */
+  premiumCap: number;
+  /** Ступени с ценой доплаты от текущей; у купленных цены нет. */
+  tiers: { tier: number; title: string; cap: number; owned: boolean; priceVc: number | null }[];
   /** Сколько наград можно забрать прямо сейчас. */
   claimable: number;
   challenges: PassChallenge[];
@@ -512,7 +557,8 @@ export async function passState(userId: string | null, now = Date.now()): Promis
   const claimed = new Set(claims.map((claim) => `${claim.level}:${claim.track}`));
   const xp = progress?.xp ?? 0;
   const level = levelFromXp(xp);
-  const premium = progress?.premium ?? false;
+  const premiumTier = progress?.premiumTier ?? 0;
+  const premiumCap = tierCap(premiumTier);
 
   let claimable = 0;
   const levels = PASS_REWARDS.map((row) => {
@@ -520,7 +566,7 @@ export async function passState(userId: string | null, now = Date.now()): Promis
     const premiumClaimed = claimed.has(`${row.level}:PREMIUM`);
     if (row.level <= level) {
       if (!freeClaimed) claimable++;
-      if (premium && !premiumClaimed) claimable++;
+      if (row.level <= premiumCap && !premiumClaimed) claimable++;
     }
     return {
       level: row.level,
@@ -541,7 +587,16 @@ export async function passState(userId: string | null, now = Date.now()): Promis
     maxLevel: PASS_LEVELS,
     xp,
     level,
-    premium,
+    premium: premiumTier > 0,
+    premiumTier,
+    premiumCap,
+    tiers: PASS_TIERS.map((entry) => ({
+      tier: entry.tier,
+      title: entry.title,
+      cap: entry.cap,
+      owned: entry.tier <= premiumTier,
+      priceVc: entry.tier <= premiumTier ? null : tierPrice(premiumTier, entry.tier),
+    })),
     claimable,
     challenges,
     levels,
@@ -630,7 +685,7 @@ export async function claimRewards(options: {
     where: { userId_seasonKey: { userId: user.id, seasonKey: PASS_SEASON } },
   });
   const level = levelFromXp(progress?.xp ?? 0);
-  const premium = progress?.premium ?? false;
+  const premiumCap = tierCap(progress?.premiumTier ?? 0);
 
   const targets: { level: number; track: PassTrack }[] = [];
   if (options.level !== undefined) {
@@ -639,12 +694,16 @@ export async function claimRewards(options: {
       throw new PassError("Нет такого уровня");
     }
     if (options.level > level) throw new PassError(`Награда откроется на ${options.level} уровне`);
-    if (track === "PREMIUM" && !premium) throw new PassError("Это награда премиум-ветки");
+    if (track === "PREMIUM" && options.level > premiumCap) {
+      throw new PassError(
+        premiumCap === 0 ? "Это награда платной ветки" : `Ваша ступень открывает платную ветку до ${premiumCap} уровня`,
+      );
+    }
     targets.push({ level: options.level, track });
   } else {
     for (let at = 1; at <= level; at++) {
       targets.push({ level: at, track: "FREE" });
-      if (premium) targets.push({ level: at, track: "PREMIUM" });
+      if (at <= premiumCap) targets.push({ level: at, track: "PREMIUM" });
     }
   }
 
@@ -705,47 +764,51 @@ export async function claimRewards(options: {
 // ──────────────────────────────── покупки ──────────────────────────────────
 
 /**
- * Премиум-ветка. Покупается только пока сезон идёт: после конца зимы платить
- * за награды, к которым уже не набрать опыта, — не сделка, а ловушка.
- * Набор «премиум + уровни» — то же самое с подарком в двадцать пять уровней.
+ * Ступень платной ветки. Продаётся только пока сезон идёт: платить за
+ * награды, к которым уже не набрать опыта, — не сделка, а ловушка. Ступень
+ * выше купленной стоит доплату за пропущенные; золото с нуля — своей ценой,
+ * дешевле трёх покупок подряд. Награды уже пройденных уровней открываются сразу.
  */
-export async function buyPremium(userId: string, bundle: boolean): Promise<PassState> {
+export async function buyTier(userId: string, target: number): Promise<PassState> {
   const window = await getPassWindow();
   if (!window.enabled) throw new PassError("Пропуск сейчас не продаётся: сезон не идёт");
-  const prices = passPrices();
-  const price = bundle ? prices.bundleVc : prices.premiumVc;
+  if (!PASS_TIERS.some((entry) => entry.tier === target)) throw new PassError("Нет такой ступени");
 
+  let price = 0;
   try {
     await db.$transaction(async (tx) => {
       const progress = await tx.passProgress.findUnique({
         where: { userId_seasonKey: { userId, seasonKey: PASS_SEASON } },
       });
-      if (progress?.premium) throw new PassError("Премиум уже куплен");
+      const current = progress?.premiumTier ?? 0;
+      if (current >= target) throw new PassError("Эта ступень у вас уже есть");
+      price = tierPrice(current, target);
 
       await applyTransaction({
         userId,
         type: "PASS",
         amount: -price,
-        meta: { reason: bundle ? "pass_bundle" : "pass_premium", season: PASS_SEASON },
+        meta: { reason: "pass_tier", season: PASS_SEASON, from: current, to: target },
         tx,
       });
-      const bonus = bundle ? prices.bundleLevels * XP_PER_LEVEL : 0;
-      await tx.passProgress.upsert({
-        where: { userId_seasonKey: { userId, seasonKey: PASS_SEASON } },
-        update: { premium: true, premiumAt: new Date(), xp: { increment: bonus } },
-        create: { userId, seasonKey: PASS_SEASON, premium: true, premiumAt: new Date(), xp: bonus },
+      // Условие по текущей ступени: две вкладки с одной покупкой не спишут дважды.
+      const updated = await tx.passProgress.updateMany({
+        where: { userId, seasonKey: PASS_SEASON, premiumTier: current },
+        data: { premiumTier: target, premiumAt: new Date() },
       });
-      await tx.passProgress.updateMany({
-        where: { userId, seasonKey: PASS_SEASON, xp: { gt: MAX_XP } },
-        data: { xp: MAX_XP },
-      });
+      if (updated.count === 0) {
+        if (progress) throw new PassError("Ступень уже куплена в другой вкладке");
+        await tx.passProgress.create({
+          data: { userId, seasonKey: PASS_SEASON, premiumTier: target, premiumAt: new Date() },
+        });
+      }
     });
   } catch (error) {
     if (error instanceof InsufficientFunds) throw new PassError("Недостаточно VC");
     throw error;
   }
 
-  await audit({ actorId: userId, action: bundle ? "pass.bundle" : "pass.premium", meta: { priceVc: price } });
+  await audit({ actorId: userId, action: "pass.tier", meta: { tier: target, priceVc: price } });
   return passState(userId);
 }
 

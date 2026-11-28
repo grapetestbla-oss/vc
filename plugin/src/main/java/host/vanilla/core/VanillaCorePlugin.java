@@ -37,7 +37,9 @@ import host.vanilla.core.report.ReportManager;
 import host.vanilla.core.season.GiveawayNotifier;
 import host.vanilla.core.season.ActivityTracker;
 import host.vanilla.core.season.DailyRestart;
+import host.vanilla.core.relics.Relics;
 import host.vanilla.core.season.PassCommand;
+import host.vanilla.core.shop.KitCommand;
 import host.vanilla.core.season.PassMenu;
 import host.vanilla.core.season.QuestCommand;
 import host.vanilla.core.season.QuestTracker;
@@ -96,6 +98,7 @@ public final class VanillaCorePlugin extends JavaPlugin {
     private CaseMenu caseMenu;
     private QuestTracker quests;
     private PassMenu passMenu;
+    private Relics relics;
     private DiceGame dice;
     private ShopManager shop;
     private HomesManager homes;
@@ -145,6 +148,7 @@ public final class VanillaCorePlugin extends JavaPlugin {
         caseMenu = new CaseMenu(this, messages);
         quests = new QuestTracker(this, messages);
         passMenu = new PassMenu(this, messages);
+        relics = new Relics(this, messages);
         dice = new DiceGame(this, messages);
         shop = new ShopManager(this);
         homes = new HomesManager(this);
@@ -197,6 +201,7 @@ public final class VanillaCorePlugin extends JavaPlugin {
         manager.registerEvents(caseMenu, this);
         manager.registerEvents(quests, this);
         manager.registerEvents(passMenu, this);
+        manager.registerEvents(relics, this);
         manager.registerEvents(new ReportMenuListener(this, reports), this);
         manager.registerEvents(new CosmeticListener(this, cosmetics), this);
         manager.registerEvents(new ShopListener(this, shopCommands, messages), this);
@@ -220,6 +225,7 @@ public final class VanillaCorePlugin extends JavaPlugin {
         bind("vcflag", new CheatBridge(this, messages));
         bind("event", new QuestCommand(this, messages));
         bind("pass", new PassCommand(this, messages));
+        bind("kit", new KitCommand(this, messages));
 
         for (String name : List.of("shop", "tpa", "tpaccept", "tpdeny", "sethome", "home", "homes",
                 "delhome", "back", "ec", "craft")) {
@@ -294,6 +300,7 @@ public final class VanillaCorePlugin extends JavaPlugin {
         }
         // Задания ивента: список забирается с сайта, счётчики уходят пачками.
         quests.start();
+        relics.start();
         // Поручения с сайта (очистка инвентаря) забираем в том же ритме, что и новости.
         getServer().getScheduler().runTaskTimer(this, actions::poll,
                 config.newsPollSeconds * 20L + 40L, config.newsPollSeconds * 20L);
@@ -573,6 +580,7 @@ public final class VanillaCorePlugin extends JavaPlugin {
             jail.syncOnQuit(player);
         }
         if (cosmetics != null) cosmetics.shutdown();
+        if (relics != null) relics.shutdown();
         if (xray != null) xray.save();
     }
 
@@ -606,6 +614,7 @@ public final class VanillaCorePlugin extends JavaPlugin {
 
     public QuestTracker quests() { return quests; }
     public PassMenu passMenu() { return passMenu; }
+    public Relics relics() { return relics; }
     public SparkManager sparks() { return sparks; }
     public GiveawayNotifier giveaways() { return giveaways; }
     public JailJobs jailJobs() { return jailJobs; }

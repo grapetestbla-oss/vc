@@ -1,6 +1,7 @@
 import { db } from "./db";
 import { audit } from "./audit";
 import { CONFIG } from "./config";
+import { grantPrivilege, productPrivilege } from "./privileges";
 import { applyTransaction } from "./economy";
 import { payPartnerShare } from "./partnershare";
 
@@ -325,6 +326,7 @@ export async function creditPayment(params: {
     creditedVc: payment.vcAmount,
     paymentId: payment.id,
   });
+  await fulfilProduct(payment);
 
   await audit({
     actorId: null,
@@ -342,4 +344,14 @@ export async function creditPayment(params: {
   });
 
   return { credited: true };
+}
+
+/**
+ * Товар, купленный вместе с пополнением. VC к этому моменту уже начислены —
+ * товар идёт сверху. Вызывается из всех мест, где счёт становится оплаченным:
+ * уведомление кассы, сверка статуса и ручное одобрение.
+ */
+export async function fulfilProduct(payment: { id: string; userId: string; product: string | null }) {
+  const privilege = productPrivilege(payment.product);
+  if (privilege) await grantPrivilege(payment.userId, privilege, `payment:${payment.id}`);
 }

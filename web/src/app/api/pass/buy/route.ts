@@ -1,8 +1,8 @@
 import { currentUser } from "@/lib/session";
-import { buyLevels, buyPremium, PassError } from "@/lib/pass";
+import { buyLevels, buyTier, PassError } from "@/lib/pass";
 import { rateLimit } from "@/lib/ratelimit";
 
-/** Покупка премиум-ветки, набора с уровнями или отдельных уровней за VC. */
+/** Покупка ступени платной ветки или отдельных уровней за VC. */
 export async function POST(request: Request) {
   const user = await currentUser();
   if (!user) return Response.json({ error: "unauthorized" }, { status: 401 });
@@ -10,10 +10,10 @@ export async function POST(request: Request) {
     return Response.json({ error: "Слишком часто, подождите минуту" }, { status: 429 });
   }
 
-  const body = (await request.json().catch(() => ({}))) as { what?: string; count?: number };
+  const body = (await request.json().catch(() => ({}))) as { what?: string; tier?: number; count?: number };
   try {
-    if (body.what === "premium" || body.what === "bundle") {
-      return Response.json({ ok: true, state: await buyPremium(user.id, body.what === "bundle") });
+    if (body.what === "tier") {
+      return Response.json({ ok: true, state: await buyTier(user.id, Number(body.tier)) });
     }
     if (body.what === "levels") {
       return Response.json({ ok: true, state: await buyLevels(user.id, Number(body.count)) });

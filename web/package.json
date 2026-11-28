@@ -14,10 +14,12 @@
   "dependencies": {
     "@node-rs/argon2": "^2.0.2",
     "@prisma/client": "^6.16.2",
+    "@types/three": "0.170.0",
     "jose": "^6.1.0",
     "next": "^15.5.4",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
+    "three": "0.170.0",
     "zod": "^4.1.11"
   },
   "devDependencies": {

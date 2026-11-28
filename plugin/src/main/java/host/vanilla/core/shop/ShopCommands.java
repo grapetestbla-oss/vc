@@ -152,7 +152,7 @@ public final class ShopCommands implements CommandExecutor, TabCompleter {
                     from.teleport(destination);
                     from.sendMessage(messages.get("shop.tpa-done", Map.of(
                             "player", Accounts.name(target),
-                            "left", String.valueOf(left))));
+                            "left", left < 0 ? "∞" : String.valueOf(left))));
                     target.sendMessage(messages.get("shop.tpa-accepted", Map.of(
                             "player", Accounts.name(from))));
                 },
@@ -298,7 +298,7 @@ public final class ShopCommands implements CommandExecutor, TabCompleter {
                 left -> {
                     player.teleport(point);
                     deathTimes.remove(player.getUniqueId());
-                    player.sendMessage(messages.get("shop.back-done", Map.of("left", String.valueOf(left))));
+                    player.sendMessage(messages.get("shop.back-done", Map.of("left", left < 0 ? "∞" : String.valueOf(left))));
                 },
                 status -> player.sendMessage(messages.get("shop.use-failed")));
         return true;
@@ -322,7 +322,7 @@ public final class ShopCommands implements CommandExecutor, TabCompleter {
                     } else {
                         player.openWorkbench(null, true);
                     }
-                    player.sendMessage(messages.get("shop.charges-left", Map.of("left", String.valueOf(left))));
+                    player.sendMessage(messages.get("shop.charges-left", Map.of("left", left < 0 ? "∞" : String.valueOf(left))));
                 },
                 status -> player.sendMessage(messages.get("shop.use-failed")));
         return true;

@@ -20,7 +20,12 @@ export async function GET(request: Request) {
       title: purchase.item.title,
       permanent: purchase.permanent,
       chargesLeft: purchase.chargesLeft,
-      payload: purchase.item.payload,
+      // Кулдаун бесплатного использования от привилегии плагин читает из
+      // payload, как и кулдаун дома: так ему не нужно знать про привилегии.
+      payload:
+        purchase.cooldownSec && purchase.chargesLeft <= 0
+          ? { ...((purchase.item.payload as object | null) ?? {}), cooldownSeconds: purchase.cooldownSec }
+          : purchase.item.payload,
       data: purchase.data,
     })),
   });

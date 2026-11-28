@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { serverTokenValid, unauthorized } from "@/lib/mcauth";
 import { levelFromPlaytime } from "@/lib/levels";
 import { rankOf } from "@/lib/ranks";
+import { privilegeOf } from "@/lib/privileges";
 
 /** Профиль игрока для плагина: баланс, уровень, админка, активные наказания. */
 export async function GET(request: Request) {
@@ -27,6 +28,14 @@ export async function GET(request: Request) {
   );
   // Ранг отдаём готовым: название и метку правят в панели, плагин их только рисует.
   const rank = await rankOf(user.adminLevel);
+  // Метка привилегии рисуется тем же полем, что и ранг персонала: плагину
+  // незачем знать, за что человеку метка. Ранг персонала важнее — админ с
+  // King в чате остаётся админом.
+  const privilege = privilegeOf(user.privilege);
+  const badge =
+    user.adminLevel === 0 && privilege
+      ? { title: privilege.title, prefix: privilege.prefix, color: privilege.color }
+      : { title: rank.title, prefix: rank.prefix, color: rank.color };
 
   return Response.json({
     login: user.login,
@@ -34,11 +43,8 @@ export async function GET(request: Request) {
     level: levelFromPlaytime(user.playtimeSec),
     playtimeSec: user.playtimeSec,
     adminLevel: user.adminLevel,
-    rank: {
-      title: rank.title,
-      prefix: rank.prefix,
-      color: rank.color,
-    },
+    rank: badge,
+    privilege: privilege?.key ?? null,
     cosmetics: user.cosmetics.map((owned) => ({
       key: owned.key,
       kind: owned.cosmetic.kind,

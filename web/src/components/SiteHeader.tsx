@@ -15,6 +15,7 @@ const LINKS = [
   { href: "/giveaways", label: "Розыгрыши" },
   { href: "/cases", label: "Кейсы" },
   { href: "/shop", label: "Магазин" },
+  { href: "/donate", label: "Привилегии" },
   { href: "/collection", label: "Коллекция" },
   { href: "/games", label: "Игры" },
   { href: "/partners", label: "Партнёрам" },
@@ -54,7 +55,7 @@ export default function SiteHeader({
 
   useEffect(() => setOpen(false), [pathname]);
 
-  // Ссылки в строку — только с 1536 пикселей: девять разделов и кнопки справа
+  // Ссылки в строку — только с 1720 пикселей: десять разделов и кнопки справа
   // (у админа их пять) на ноутбучной ширине не помещались и толкали страницу
   // вбок. «Правила» убраны из шапки совсем — они есть в подвале каждой
   // страницы.
@@ -88,7 +89,7 @@ export default function SiteHeader({
           </span>
         </Link>
 
-        <div className="hidden items-center gap-1 min-[1536px]:flex">
+        <div className="hidden items-center gap-1 min-[1720px]:flex">
           {links.map((link) => {
             const active = pathname.startsWith(link.href);
             return (
@@ -96,7 +97,15 @@ export default function SiteHeader({
                 key={link.href}
                 href={link.href}
                 className="relative whitespace-nowrap rounded-lg px-2 py-1.5 text-sm transition-colors lg:px-3"
-                style={{ color: active ? "var(--text)" : link.href === "/pass" ? "var(--ice)" : "var(--muted)" }}
+                style={{
+                  color: active
+                    ? "var(--text)"
+                    : link.href === "/pass"
+                      ? "var(--ice)"
+                      : link.href === "/donate"
+                        ? "var(--gold)"
+                        : "var(--muted)",
+                }}
               >
                 {t(link.label)}
                 <span
@@ -128,7 +137,7 @@ export default function SiteHeader({
                   {t("Панель")}
                 </Link>
               )}
-              <LogoutButton className="btn-ghost hidden text-sm min-[1536px]:inline-flex" />
+              <LogoutButton className="btn-ghost hidden text-sm min-[1720px]:inline-flex" />
             </>
           ) : (
             <>
@@ -144,7 +153,7 @@ export default function SiteHeader({
           )}
           <LanguageSwitcher className="hidden sm:flex" />
           <button
-            className="btn-ghost px-3 py-1.5 text-sm min-[1536px]:hidden"
+            className="btn-ghost px-3 py-1.5 text-sm min-[1720px]:hidden"
             onClick={() => setOpen((value) => !value)}
             aria-label={t("Меню")}
           >
@@ -155,7 +164,7 @@ export default function SiteHeader({
 
       {open && (
         <div
-          className="fade-up border-t px-4 pb-5 min-[1536px]:hidden"
+          className="fade-up border-t px-4 pb-5 min-[1720px]:hidden"
           style={{ borderColor: "var(--border)", background: "rgba(7,8,11,0.96)" }}
         >
           {user && (

@@ -1,15 +1,18 @@
 /**
- * Награды зимнего пропуска: триста уровней, две ветки.
+ * Награды зимнего пропуска: двести пятьдесят уровней, две ветки.
  *
- * Делёж между ветками держится одного правила: всё, что помогает выживать, —
- * в бесплатной ветке, а премиум даёт красоту, удобство и деньги. Элитры,
- * тотемы и зачарованные алмазы зарабатываются игрой и не продаются: купленная
- * кирка на удачу III ломала бы ваниллу ровно так, как не должен её ломать
- * донат. Зато зимняя косметика, шаблоны отделки, голова дракона и половина
- * кейсов — в премиуме.
+ * Платная ветка открывается ступенями: бронза — уровни 1–50, серебро — 51–100,
+ * золото — 101–250. Каждая ступень кончается крупной наградой, чтобы на
+ * пятидесятом и сотом уровне был повод взять следующую.
  *
- * Таблица собирается функцией, а не перечисляется построчно: шестьсот ячеек
- * руками — это шестьсот мест для опечатки. Особые уровни заданы явно, всё
+ * Главное в пропуске — реликвии: предметы, которых нет в ванилле (бур 3×3,
+ * топор лесоруба, магнит, коньки, вечный фонарь). Каждая есть в обеих ветках,
+ * но в платной приходит раньше: бур — на 30 уровне платной и на 60 бесплатной.
+ * Купивший получает вещь на месяц раньше, а не вещь, которой у других не будет
+ * никогда. Финал на 250 есть в обеих ветках, и платный вдвое богаче.
+ *
+ * Таблица собирается функцией, а не перечисляется построчно: пятьсот ячеек
+ * руками — это пятьсот мест для опечатки. Особые уровни заданы явно, всё
  * между ними заполняется по ритму «каждый пятый — заряды, каждый десятый —
  * кейс», чтобы на каждом уровне было что забрать.
  */
@@ -24,6 +27,11 @@ export type ItemStackSpec = {
   enchants?: Record<string, number>;
   /** Цвет кожаной брони, #rrggbb. */
   color?: string;
+  /**
+   * Реликвия: предмет с механикой плагина. Плагин собирает его сам по ключу —
+   * имя, описание и зачарования живут рядом с механикой, а не здесь.
+   */
+  custom?: string;
 };
 
 export type PassReward =
@@ -43,13 +51,49 @@ export type PassLevelRewards = {
   milestone: boolean;
 };
 
-export const PASS_LEVELS = 300;
+export const PASS_LEVELS = 250;
+
+/** Ступени платной ветки: до какого уровня каждая открывает награды. */
+export const PASS_TIERS = [
+  { tier: 1, key: "BRONZE", title: "Бронзовый", cap: 50 },
+  { tier: 2, key: "SILVER", title: "Серебряный", cap: 100 },
+  { tier: 3, key: "GOLD", title: "Золотой", cap: 250 },
+] as const;
+
+export function tierCap(tier: number): number {
+  return PASS_TIERS.find((entry) => entry.tier === tier)?.cap ?? 0;
+}
+
+/**
+ * Реликвии. Ключ — тот же, что понимает плагин (`CustomItems`), название —
+ * для витрины: плагин называет предмет сам.
+ */
+export const RELICS: Record<string, { title: string; material: string; about: string }> = {
+  skates: { title: "Ледяные коньки", material: "LEATHER_BOOTS", about: "Скорость II на льду и снегу" },
+  lumber: { title: "Топор лесоруба", material: "DIAMOND_AXE", about: "Рубит дерево целиком" },
+  drill: { title: "Ледяной бур", material: "DIAMOND_PICKAXE", about: "Копает 3×3, с шифтом — как обычно" },
+  magnet: { title: "Магнит", material: "LODESTONE", about: "В левой руке притягивает предметы" },
+  scroll: { title: "Свиток возврата", material: "PAPER", about: "Пять секунд — и вы на точке возрождения" },
+  lantern: { title: "Вечный фонарь", material: "LANTERN", about: "В левой руке освещает всё вокруг" },
+  heart: { title: "Сердце зимы", material: "NETHERITE_PICKAXE", about: "Бур 3×3 с автоплавкой руды" },
+  totem: { title: "Тотем стужи", material: "TOTEM_OF_UNDYING", about: "Спасает от смерти раз в 6 часов и не тратится" },
+  wings: { title: "Вечные крылья", material: "ELYTRA", about: "Элитры, которые не ломаются" },
+};
 
 const vc = (amount: number): PassReward => ({ kind: "VC", amount });
 const box = (caseKey: string, count = 1): PassReward => ({ kind: "CASE", caseKey, count });
 const look = (key: string): PassReward => ({ kind: "COSMETIC", key });
 const charges = (item: string, count: number): PassReward => ({ kind: "CHARGES", item, charges: count });
 const item = (label: string, ...items: ItemStackSpec[]): PassReward => ({ kind: "ITEM", label, items });
+
+function relic(key: keyof typeof RELICS, amount = 1): PassReward {
+  const info = RELICS[key];
+  return item(amount > 1 ? `${info.title} ×${amount}` : info.title, {
+    material: info.material,
+    amount,
+    custom: key,
+  });
+}
 
 const WINTER_LORE = "Зимний пропуск · 2026/27";
 
@@ -62,12 +106,15 @@ function stack(material: string, amount: number): ItemStackSpec {
   return { material, amount };
 }
 
+const MENDING: ItemStackSpec = { material: "ENCHANTED_BOOK", amount: 1, enchants: { mending: 1 } };
+
 const FREE_MILESTONES: Record<number, PassReward[]> = {
   1: [look("w_title_snowball")],
   10: [item("32 стейка", stack("COOKED_BEEF", 32))],
   15: [item("Ледоруб", named("IRON_PICKAXE", "Ледоруб", { efficiency: 3, unbreaking: 2 }))],
   20: [look("w_trail_snowfall")],
-  25: [item("3 золотых яблока", stack("GOLDEN_APPLE", 3))],
+  25: [relic("skates")],
+  30: [item("3 золотых яблока", stack("GOLDEN_APPLE", 3))],
   35: [
     item(
       "Шуба полярника",
@@ -75,9 +122,10 @@ const FREE_MILESTONES: Record<number, PassReward[]> = {
     ),
   ],
   40: [look("w_hat_snow")],
-  45: [look("w_color_frost")],
+  45: [relic("lumber")],
   50: [item("Тотем бессмертия", stack("TOTEM_OF_UNDYING", 1))],
-  60: [item("8 алмазов", stack("DIAMOND", 8))],
+  55: [look("w_color_frost")],
+  60: [relic("drill")],
   70: [box("legends")],
   75: [
     item(
@@ -87,7 +135,8 @@ const FREE_MILESTONES: Record<number, PassReward[]> = {
   ],
   80: [look("w_join_bells")],
   90: [item("64 пузырька опыта", stack("EXPERIENCE_BOTTLE", 64))],
-  100: [look("w_pet_goat")],
+  100: [relic("magnet")],
+  105: [look("w_pet_goat")],
   110: [item("Ящик для подарков", named("LIGHT_BLUE_SHULKER_BOX", "Ящик для подарков"))],
   120: [look("w_aura_frost")],
   125: [
@@ -96,12 +145,12 @@ const FREE_MILESTONES: Record<number, PassReward[]> = {
       named("DIAMOND_PICKAXE", "Ледяная кирка", { efficiency: 5, unbreaking: 3, fortune: 3 }),
     ),
   ],
-  140: [item("Книга «Починка»", { material: "ENCHANTED_BOOK", amount: 1, enchants: { mending: 1 } })],
+  130: [relic("scroll", 3)],
+  140: [item("Книга «Починка»", MENDING)],
   150: [item("Элитры «Крылья метели»", named("ELYTRA", "Крылья метели"))],
   160: [box("legends")],
-  175: [
-    item("Сосулька", named("TRIDENT", "Сосулька", { loyalty: 3, impaling: 4, unbreaking: 3 })),
-  ],
+  170: [relic("lantern")],
+  175: [item("Сосулька", named("TRIDENT", "Сосулька", { loyalty: 3, impaling: 4, unbreaking: 3 }))],
   180: [look("w_hat_tree")],
   190: [look("w_title_polar")],
   200: [
@@ -112,27 +161,23 @@ const FREE_MILESTONES: Record<number, PassReward[]> = {
     ),
   ],
   210: [item("Зачарованное золотое яблоко", stack("ENCHANTED_GOLDEN_APPLE", 1))],
-  225: [item("Книга «Починка»", { material: "ENCHANTED_BOOK", amount: 1, enchants: { mending: 1 } })],
-  240: [box("legends")],
-  250: [
-    item(
-      "Броня вечной мерзлоты",
-      named("DIAMOND_CHESTPLATE", "Броня вечной мерзлоты", { protection: 4, unbreaking: 3 }),
-    ),
-  ],
-  260: [look("w_pet_snowfox")],
-  275: [item("2 тотема бессмертия", stack("TOTEM_OF_UNDYING", 2))],
-  290: [item("18 алмазов", stack("DIAMOND", 18))],
-  300: [look("w_title_conqueror"), item("Маяк", named("BEACON", "Ледяное сердце"))],
+  220: [look("w_pet_snowfox")],
+  225: [item("Книга «Починка»", MENDING)],
+  230: [item("2 тотема бессмертия", stack("TOTEM_OF_UNDYING", 2))],
+  240: [item("18 алмазов", stack("DIAMOND", 18))],
+  // Финал бесплатной ветки: незеритовый бур с автоплавкой — вещь, ради
+  // которой стоит заходить каждый день все три месяца.
+  250: [relic("heart"), look("w_title_conqueror"), item("Маяк", named("BEACON", "Ледяное сердце"))],
 };
 
 const PREMIUM_MILESTONES: Record<number, PassReward[]> = {
   1: [look("w_title_winter"), look("w_trail_frost")],
   2: [vc(100)],
   5: [look("w_hat_bell")],
-  10: [item("64 фейерверка", stack("FIREWORK_ROCKET", 64))],
+  10: [relic("skates")],
   12: [box("legends")],
-  15: [look("w_color_holly")],
+  15: [relic("lumber")],
+  18: [look("w_color_holly")],
   20: [
     item(
       "Ёлочный набор",
@@ -143,51 +188,61 @@ const PREMIUM_MILESTONES: Record<number, PassReward[]> = {
     ),
   ],
   25: [charges("keepinv_token", 1)],
+  30: [relic("drill")],
   // Тридцать первый уровень к тридцать первому декабря — тот, кто играет
   // каждый день, дойдёт до него как раз к празднику.
   31: [look("w_title_newyear"), look("w_join_salute")],
+  35: [look("w_aura_garland")],
   40: [item("3 бирки", stack("NAME_TAG", 3))],
-  45: [look("w_aura_garland")],
-  50: [look("w_pet_wolf")],
-  60: [
+  45: [look("w_pet_wolf")],
+  // Конец бронзы: магнит и два кейса — повод взять серебро.
+  50: [relic("magnet"), box("legends", 2)],
+  55: [
     item(
       "Шаблоны отделки «Страж» и «Око»",
       stack("WARD_ARMOR_TRIM_SMITHING_TEMPLATE", 1),
       stack("EYE_ARMOR_TRIM_SMITHING_TEMPLATE", 1),
     ),
   ],
-  70: [look("w_color_ice")],
-  75: [charges("keepinv_token", 2)],
-  80: [look("w_hat_gift")],
-  90: [item("Морозный набор", stack("BLUE_ICE", 32), stack("PACKED_ICE", 64))],
-  100: [look("w_trail_sparkler")],
-  110: [
-    item("Две пластинки", stack("MUSIC_DISC_OTHERSIDE", 1), stack("MUSIC_DISC_PIGSTEP", 1)),
-  ],
-  120: [look("w_aura_crystal")],
-  125: [box("legends", 3)],
-  130: [look("w_title_walrus")],
-  140: [charges("tp_pack", 10)],
-  150: [look("w_color_aurora")],
-  160: [
+  60: [look("w_color_ice")],
+  65: [relic("scroll", 5)],
+  70: [charges("keepinv_token", 2)],
+  75: [look("w_hat_gift")],
+  80: [relic("lantern")],
+  85: [item("Морозный набор", stack("BLUE_ICE", 32), stack("PACKED_ICE", 64))],
+  90: [look("w_trail_sparkler")],
+  95: [item("Две пластинки", stack("MUSIC_DISC_OTHERSIDE", 1), stack("MUSIC_DISC_PIGSTEP", 1))],
+  // Конец серебра.
+  100: [look("w_aura_crystal"), box("legends", 3)],
+  110: [look("w_title_walrus")],
+  120: [charges("tp_pack", 10)],
+  130: [look("w_color_aurora")],
+  140: [
     item(
       "Шаблоны отделки «Тишина» и «Шпиль»",
       stack("SILENCE_ARMOR_TRIM_SMITHING_TEMPLATE", 1),
       stack("SPIRE_ARMOR_TRIM_SMITHING_TEMPLATE", 1),
     ),
   ],
-  175: [box("legends", 3)],
-  180: [item("Голова дракона", stack("DRAGON_HEAD", 1))],
-  190: [look("w_trail_starfall")],
-  200: [look("w_title_keeper")],
-  210: [vc(300)],
-  225: [look("w_hat_ice")],
-  240: [look("w_join_blizzard")],
-  250: [look("w_pet_polar")],
-  260: [item("Яйцо нюхача", stack("SNIFFER_EGG", 1))],
-  275: [box("legends", 5)],
-  290: [vc(500)],
-  300: [look("w_title_frostlord"), look("w_aura_aurora"), look("w_mark_chronicle")],
+  150: [item("Голова дракона", stack("DRAGON_HEAD", 1)), box("legends", 3)],
+  160: [look("w_trail_starfall")],
+  170: [look("w_title_keeper")],
+  180: [vc(300)],
+  190: [look("w_hat_ice")],
+  200: [look("w_join_blizzard"), box("legends", 5)],
+  210: [item("Яйцо нюхача", stack("SNIFFER_EGG", 1))],
+  220: [look("w_pet_polar")],
+  230: [vc(500)],
+  240: [relic("heart")],
+  // Финал платной ветки — вдвое богаче бесплатного: неломающиеся элитры,
+  // тотем, который не тратится, и всё, что отличает прошедшего пропуск.
+  250: [
+    relic("wings"),
+    relic("totem"),
+    look("w_title_frostlord"),
+    look("w_aura_aurora"),
+    look("w_mark_chronicle"),
+  ],
 };
 
 const FREE_CASES = ["wild", "zoo", "daily"];

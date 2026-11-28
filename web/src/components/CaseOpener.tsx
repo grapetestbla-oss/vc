@@ -4,6 +4,15 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useT } from "./LangProvider";
 import { rarityColor, rarityLabel, KIND_LABEL } from "@/lib/rarity";
+import CaseCinematic from "./CaseCinematic";
+
+/**
+ * Как часто перед барабаном играется сценка с курьером. Чаще на редком призе:
+ * сценка сама становится знаком «сейчас будет что-то хорошее», но и на обычном
+ * выпадает — иначе она выдавала бы приз заранее и наверняка.
+ */
+const CINEMATIC_CHANCE: Record<string, number> = { legendary: 0.4, epic: 0.15 };
+const CINEMATIC_BASE = 0.06;
 
 type Slot = {
   id: string;
@@ -77,6 +86,7 @@ export default function CaseOpener({
   // Быстрый режим запоминается: тому, кто открывает пачками, барабан мешает.
   const [fast, setFast] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [cinematic, setCinematic] = useState<{ color: string; single: OpenResponse } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const track = useRef<HTMLDivElement>(null);
 
@@ -133,6 +143,21 @@ export default function CaseOpener({
     }
 
     const single = opened[0];
+    const rarity = single.cosmetic?.rarity ?? "common";
+    const reducedMotion =
+      typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    // ?cinematic в адресе показывает сценку всегда — чтобы её можно было
+    // посмотреть и снять для роликов, не открывая кейсы до везения.
+    const forced = new URLSearchParams(window.location.search).has("cinematic");
+    if (forced || (!reducedMotion && Math.random() < (CINEMATIC_CHANCE[rarity] ?? CINEMATIC_BASE))) {
+      setCinematic({ color: rarityColor(rarity), single });
+      return;
+    }
+    spin(single);
+  }
+
+  /** Барабан для одного открытия — сразу или после сценки. */
+  function spin(single: OpenResponse) {
     const winner: Slot = single.cosmetic
       ? {
           id: single.cosmetic.key,
@@ -174,6 +199,16 @@ export default function CaseOpener({
 
   return (
     <div className="space-y-4">
+      {cinematic && (
+        <CaseCinematic
+          color={cinematic.color}
+          onDone={() => {
+            const single = cinematic.single;
+            setCinematic(null);
+            spin(single);
+          }}
+        />
+      )}
       {strip && (
         <div
           ref={track}

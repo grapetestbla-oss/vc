@@ -4,6 +4,7 @@ import { CONFIG } from "@/lib/config";
 import { audit, clientIp } from "@/lib/audit";
 import { paymentUrl } from "@/lib/freekassa";
 import { createTransaction } from "@/lib/platega";
+import { PrivilegeError, productPrivilege, upgradePriceRub } from "@/lib/privileges";
 import {
   activeProviders,
   bonusPercentOf,
@@ -27,10 +28,29 @@ export async function POST(request: Request) {
     method?: string;
     contact?: string;
     comment?: string;
+    /** «privilege:KING» — пополнение с привилегией. Сумму тогда считает сайт. */
+    product?: string;
   };
 
-  const amountRub = Math.floor(Number(body.amountRub ?? 0));
-  if (!Number.isFinite(amountRub) || amountRub < CONFIG.minTopUpRub || amountRub > CONFIG.maxTopUpRub) {
+  // Сумму за привилегию задаёт сайт, а не браузер: иначе King продавался бы
+  // за минимальное пополнение. Повышение — доплата разницы.
+  let product: string | null = null;
+  let amountRub = Math.floor(Number(body.amountRub ?? 0));
+  const privilege = productPrivilege(body.product);
+  if (body.product && !privilege) {
+    return Response.json({ error: "Нет такого товара" }, { status: 400 });
+  }
+  if (privilege) {
+    try {
+      amountRub = upgradePriceRub(user.privilege, privilege);
+    } catch (error) {
+      if (error instanceof PrivilegeError) return Response.json({ error: error.message }, { status: 400 });
+      throw error;
+    }
+    product = `privilege:${privilege}`;
+  }
+
+  if (!privilege && (!Number.isFinite(amountRub) || amountRub < CONFIG.minTopUpRub || amountRub > CONFIG.maxTopUpRub)) {
     return Response.json(
       { error: `Сумма от ${CONFIG.minTopUpRub} до ${CONFIG.maxTopUpRub} ₽` },
       { status: 400 },
@@ -81,6 +101,7 @@ export async function POST(request: Request) {
       provider,
       status: "pending",
       method: auto ? chosen.title : method,
+      product,
       contact: auto ? user.email : contact,
       comment: comment || null,
     },
@@ -95,7 +116,9 @@ export async function POST(request: Request) {
       const transaction = await createTransaction(config.platega, {
         orderId: payment.id,
         amountRub,
-        description: `Пополнение VanillaCoins, ${user.login}`,
+        description: privilege
+          ? `Привилегия ${privilege} и VanillaCoins, ${user.login}`
+          : `Пополнение VanillaCoins, ${user.login}`,
         returnUrl: `${origin}/topup?paid=1`,
         failedUrl: `${origin}/topup?failed=1`,
       });
