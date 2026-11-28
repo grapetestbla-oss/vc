@@ -86,6 +86,8 @@ model User {
   giveawayEntries      GiveawayEntry[]
   caseTickets          CaseTicket[]
   questProgress        QuestProgress[]
+  passProgress         PassProgress[]
+  passClaims           PassClaim[]
   diceChallenges       DiceMatch[]          @relation("DiceChallenger")
   diceOpponents        DiceMatch[]          @relation("DiceOpponent")
   diceWins             DiceMatch[]          @relation("DiceWinner")
@@ -219,6 +221,7 @@ enum TxType {
   SHOP_BUY
   PARTNER_SHARE
   ADMIN_ADJUST
+  PASS
 }
 
 model Transaction {
@@ -630,7 +633,7 @@ model InventorySnapshot {
 
 model ServerAction {
   id          String    @id @default(cuid())
-  /// WIPE_INVENTORY, SNAPSHOT_INVENTORY, REFRESH_SHOP, BROADCAST_DROP
+  /// WIPE_INVENTORY, SNAPSHOT_INVENTORY, REFRESH_SHOP, BROADCAST_DROP, GIVE_ITEM
   kind        String
   login       String
   userId      String?
@@ -1097,4 +1100,39 @@ model QuestProgress {
 
   @@unique([userId, questKey])
   @@index([questKey])
+}
+
+// ──────────────────────────── Боевой пропуск ──────────────────────────────
+
+/// Прогресс игрока в пропуске сезона. Уровень не хранится: он считается из
+/// опыта, как и уровень аккаунта из часов, — иначе два числа разъезжались бы.
+model PassProgress {
+  id        String  @id @default(cuid())
+  userId    String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  seasonKey String
+  xp        Int     @default(0)
+  premium   Boolean @default(false)
+  premiumAt DateTime?
+
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, seasonKey])
+  @@index([seasonKey, xp])
+}
+
+/// Забранная награда уровня. Отдельная строка с уникальным ключом, а не список
+/// в PassProgress: два одновременных нажатия «забрать» упрутся в индекс, и
+/// награда не выдастся дважды.
+model PassClaim {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  seasonKey String
+  level     Int
+  /// FREE или PREMIUM
+  track     String
+  createdAt DateTime @default(now())
+
+  @@unique([userId, seasonKey, level, track])
 }

@@ -10,6 +10,8 @@ import { getGameFlags } from "@/lib/gameflags";
 import MaintenanceScreen from "@/components/MaintenanceScreen";
 import SiteHeader from "@/components/SiteHeader";
 import { getEvent } from "@/lib/quests";
+import { getPassWindow } from "@/lib/pass";
+import Snowfall from "@/components/Snowfall";
 import BackdropLines from "@/components/BackdropLines";
 import LangProvider from "@/components/LangProvider";
 import { translate } from "@/lib/i18n";
@@ -39,11 +41,12 @@ export const metadata: Metadata = {
 const ALWAYS_OPEN = ["/login", "/panel", "/maintenance", "/api"];
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const [user, maintenance, gameFlags, event, requestHeaders, lang] = await Promise.all([
+  const [user, maintenance, gameFlags, event, pass, requestHeaders, lang] = await Promise.all([
     currentUser(),
     getMaintenance(),
     getGameFlags(),
     getEvent(),
+    getPassWindow(),
     headers(),
     getLang(),
   ]);
@@ -52,6 +55,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // Когда обе игры выключены, раздела на сайте нет вовсе — ни ссылки, ни страниц.
   const showGames = gameFlags.ROULETTE || gameFlags.CRASH;
 
+  // Зима на сайте — с первого дня пропуска и до его конца. Ссылку на пропуск
+  // показываем и раньше, с анонсом даты: к старту о нём должны уже знать.
+  const winter = pass.enabled;
+  const showPass = Date.now() < pass.endsAt;
+
   const pathname = requestHeaders.get("x-pathname") ?? "/";
   const blocked =
     maintenance.enabled &&
@@ -59,7 +67,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     !ALWAYS_OPEN.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 
   return (
-    <html lang={lang} className={inter.className}>
+    <html lang={lang} className={`${inter.className}${winter ? " winter" : ""}`}>
       <head>
         {/* Ставим метку до первой отрисовки: без JS анимации появления
             выключаются целиком, и контент виден сразу. */}
@@ -72,9 +80,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body>
         <LangProvider lang={lang}>
         <BackdropLines />
+        {winter && <Snowfall />}
         <SiteHeader
           showGames={showGames}
           showEvent={event.enabled}
+          showPass={showPass}
           user={
             user
               ? { login: user.login, balanceVc: user.balanceVc, adminLevel: user.adminLevel }

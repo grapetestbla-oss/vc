@@ -37,6 +37,8 @@ import host.vanilla.core.report.ReportManager;
 import host.vanilla.core.season.GiveawayNotifier;
 import host.vanilla.core.season.ActivityTracker;
 import host.vanilla.core.season.DailyRestart;
+import host.vanilla.core.season.PassCommand;
+import host.vanilla.core.season.PassMenu;
 import host.vanilla.core.season.QuestCommand;
 import host.vanilla.core.season.QuestTracker;
 import host.vanilla.core.season.PurgeNight;
@@ -93,6 +95,7 @@ public final class VanillaCorePlugin extends JavaPlugin {
     private CaseShop caseShop;
     private CaseMenu caseMenu;
     private QuestTracker quests;
+    private PassMenu passMenu;
     private DiceGame dice;
     private ShopManager shop;
     private HomesManager homes;
@@ -141,6 +144,7 @@ public final class VanillaCorePlugin extends JavaPlugin {
         caseShop = new CaseShop(this, messages);
         caseMenu = new CaseMenu(this, messages);
         quests = new QuestTracker(this, messages);
+        passMenu = new PassMenu(this, messages);
         dice = new DiceGame(this, messages);
         shop = new ShopManager(this);
         homes = new HomesManager(this);
@@ -192,6 +196,7 @@ public final class VanillaCorePlugin extends JavaPlugin {
         manager.registerEvents(xray, this);
         manager.registerEvents(caseMenu, this);
         manager.registerEvents(quests, this);
+        manager.registerEvents(passMenu, this);
         manager.registerEvents(new ReportMenuListener(this, reports), this);
         manager.registerEvents(new CosmeticListener(this, cosmetics), this);
         manager.registerEvents(new ShopListener(this, shopCommands, messages), this);
@@ -214,6 +219,7 @@ public final class VanillaCorePlugin extends JavaPlugin {
         bind("cosmetics", new CosmeticCommand(this, cosmetics));
         bind("vcflag", new CheatBridge(this, messages));
         bind("event", new QuestCommand(this, messages));
+        bind("pass", new PassCommand(this, messages));
 
         for (String name : List.of("shop", "tpa", "tpaccept", "tpdeny", "sethome", "home", "homes",
                 "delhome", "back", "ec", "craft")) {
@@ -362,6 +368,14 @@ public final class VanillaCorePlugin extends JavaPlugin {
                 if (data.has("justRewarded") && data.get("justRewarded").getAsBoolean()) {
                     player.sendMessage(messages.get("daily.done", Map.of(
                             "amount", data.get("rewardVc").getAsString())));
+                }
+
+                // Новый уровень пропуска сайт тоже видит первым: опыт за игру
+                // начисляется в этом же тике.
+                if (data.has("passLevelUp")) {
+                    player.sendMessage(messages.get("pass.levelup", Map.of(
+                            "level", data.get("passLevelUp").getAsString())));
+                    player.playSound(player.getLocation(), org.bukkit.Sound.BLOCK_AMETHYST_BLOCK_CHIME, 0.9f, 1.2f);
                 }
 
                 // Награда за уровень приходит здесь же: сайт видит повышение
@@ -537,6 +551,7 @@ public final class VanillaCorePlugin extends JavaPlugin {
         xray.forget(player);
         caseMenu.forget(player);
         quests.forget(player);
+        passMenu.forget(player);
         homes.forget(player);
         checks.onQuit(player);
         esp.disable(player);
@@ -590,6 +605,7 @@ public final class VanillaCorePlugin extends JavaPlugin {
     public CaseMenu caseMenu() { return caseMenu; }
 
     public QuestTracker quests() { return quests; }
+    public PassMenu passMenu() { return passMenu; }
     public SparkManager sparks() { return sparks; }
     public GiveawayNotifier giveaways() { return giveaways; }
     public JailJobs jailJobs() { return jailJobs; }

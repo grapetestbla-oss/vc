@@ -3730,6 +3730,323 @@ const run = async () => {
   check("чиф останавливает ивент", eventOff.json?.enabled === false, eventOff.json);
   void farmer;
 
+  // Блок в своих скобках: прогон — одна длинная функция, и имена вроде
+  // afterDaily уже заняты соседними разделами.
+  {
+    console.log("— Зимний пропуск —");
+    const passNoToken = await api("/api/mc/pass?login=Steve");
+    check("пропуск для плагина закрыт без токена", passNoToken.status === 401);
+
+    // По расписанию сезон начинается первого декабря, прогон может идти и
+    // раньше, и позже. Сначала явно закрываем пропуск, чтобы проверить отказы.
+    const passStop = await api("/api/panel/pass", {
+      method: "POST",
+      cookie: steve.session,
+      body: { mode: "stop" },
+    });
+    check("чиф останавливает пропуск", passStop.json?.enabled === false, passStop.json);
+
+    const passGuest = await api("/api/pass");
+    check("витрина пропуска видна гостю", passGuest.status === 200, passGuest.status);
+    check("в пропуске триста уровней", passGuest.json?.levels?.length === 300, passGuest.json?.levels?.length);
+    check("у гостя нулевой уровень", passGuest.json?.level === 0, passGuest.json?.level);
+    const passFirst = passGuest.json?.levels?.[0];
+    check(
+      "награда первого уровня названа по каталогу",
+      passFirst?.free?.[0]?.title?.includes("Снежок"),
+      passFirst?.free,
+    );
+    // Ключ без строки в каталоге показался бы игроку как «w_pet_polar» — и
+    // награду не выдал бы: grantCosmetic упал бы на несуществующем предмете.
+    const rawKeys = (passGuest.json?.levels ?? [])
+      .flatMap((row) => [...row.free, ...row.premium])
+      .filter((reward) => reward.kind === "COSMETIC" && !reward.title.startsWith("«"));
+    check("вся косметика пропуска есть в каталоге", rawKeys.length === 0, rawKeys.map((reward) => reward.key));
+    const passLast = passGuest.json?.levels?.[299];
+    check(
+      "последний уровень премиума — «Повелитель стужи»",
+      passLast?.premium?.some((reward) => reward.title.includes("Повелитель стужи")),
+      passLast?.premium,
+    );
+    check("в бесплатной ветке есть элитры", passGuest.json?.levels?.[149]?.free?.[0]?.kind === "ITEM", passGuest.json?.levels?.[149]);
+
+    const skater = await register("Snegovik");
+    const skaterMe = await api("/api/me", { cookie: skater.session });
+    await api("/api/panel/balance", {
+      method: "POST",
+      cookie: steve.session,
+      body: { userId: skaterMe.json.id, amount: 5000, reason: "тест пропуска" },
+    });
+
+    const premiumOff = await api("/api/pass/buy", {
+      method: "POST",
+      cookie: skater.session,
+      body: { what: "premium" },
+    });
+    check("вне сезона премиум не продаётся", premiumOff.status === 400, premiumOff.json);
+
+    await api("/api/mc/playtime", {
+      method: "POST",
+      serverToken: TOKEN,
+      body: { entries: [{ login: "Snegovik", seconds: 60, active: true }] },
+    });
+    const offXp = await api("/api/pass", { cookie: skater.session });
+    check("вне сезона опыт не копится", offXp.json?.xp === 0, offXp.json?.xp);
+
+    const passByPlayer = await api("/api/panel/pass", {
+      method: "POST",
+      cookie: alex.session,
+      body: { mode: "start" },
+    });
+    check("обычный игрок пропуск не запускает", passByPlayer.status === 403, passByPlayer.json);
+
+    // Начало на восемь дней назад: идёт девятый день и вторая неделя — так
+    // видно, что номер дня и недели считаются от начала, а не от календаря.
+    const passOn = await api("/api/panel/pass", {
+      method: "POST",
+      cookie: steve.session,
+      body: { mode: "start", startsAt: new Date(Date.now() - 8 * 86_400_000 - 60_000).toISOString() },
+    });
+    check("чиф запускает пропуск", passOn.json?.enabled === true, passOn.json);
+    check("идёт девятый день", passOn.json?.day === 9, passOn.json);
+    check("идёт вторая неделя", passOn.json?.week === 2, passOn.json);
+
+    const passQuests = await api("/api/mc/quests?login=Snegovik", { serverToken: TOKEN });
+    const challenges = passQuests.json?.challenges ?? [];
+    check("плагин видит, что пропуск идёт", passQuests.json?.pass?.enabled === true, passQuests.json?.pass);
+    check(
+      "три задания дня и пять недели",
+      challenges.filter((c) => c.period === "DAILY").length === 3 &&
+        challenges.filter((c) => c.period === "WEEKLY").length === 5,
+      challenges.map((c) => c.key),
+    );
+    check("ключи заданий привязаны к дню и неделе", challenges.every((c) => /^pass:(d9|w2):/.test(c.key)), challenges.map((c) => c.key));
+
+    const [daily1, daily2] = challenges.filter((c) => c.period === "DAILY");
+    const strayToken = await api("/api/mc/quests", {
+      method: "POST",
+      serverToken: TOKEN,
+      body: { login: "Snegovik", entries: [{ quest: daily1.key, token: "BEDROCK", amount: 9999 }] },
+    });
+    check("чужой предмет заданию пропуска не засчитан", (strayToken.json?.advanced?.length ?? 0) === 0, strayToken.json);
+
+    const half = await api("/api/mc/quests", {
+      method: "POST",
+      serverToken: TOKEN,
+      body: { login: "Snegovik", entries: [{ quest: daily1.key, token: daily1.tokens[0], amount: 1 }] },
+    });
+    check("задание дня считается", half.json?.advanced?.[0]?.amount === 1, half.json);
+    check("за неполное задание опыта нет", half.json?.advanced?.[0]?.xp === 0, half.json);
+
+    const yesterday = await api("/api/mc/quests", {
+      method: "POST",
+      serverToken: TOKEN,
+      body: { login: "Snegovik", entries: [{ quest: daily1.key.replace("d9", "d8"), token: daily1.tokens[0], amount: 5000 }] },
+    });
+    check("вчерашнее задание уже не засчитывается", (yesterday.json?.advanced?.length ?? 0) === 0, yesterday.json);
+
+    // Обе записи в одной пачке, и вторая ещё раз добивает первое задание —
+    // повторно оно опыта давать не должно.
+    const finished = await api("/api/mc/quests", {
+      method: "POST",
+      serverToken: TOKEN,
+      body: {
+        login: "Snegovik",
+        entries: [
+          { quest: daily1.key, token: daily1.tokens[0], amount: daily1.target },
+          { quest: daily2.key, token: daily2.tokens[0], amount: daily2.target },
+          { quest: daily1.key, token: daily1.tokens[0], amount: daily1.target },
+        ],
+      },
+    });
+    const finishedAdv = finished.json?.advanced ?? [];
+    check("задание дня закрыто", finishedAdv[0]?.completed === true && finishedAdv[0]?.xp === 600, finishedAdv[0]);
+    check("второе задание дня закрыто", finishedAdv[1]?.completed === true, finishedAdv[1]);
+    check("закрытое задание опыта больше не даёт", finishedAdv[2]?.completed === false && finishedAdv[2]?.xp === 0, finishedAdv[2]);
+
+    const afterDaily = await api("/api/pass", { cookie: skater.session });
+    check("за два задания дня — 1200 опыта", afterDaily.json?.xp === 1200, afterDaily.json?.xp);
+    check("тысяча опыта — первый уровень", afterDaily.json?.level === 1, afterDaily.json?.level);
+    check("награда первого уровня ждёт", afterDaily.json?.claimable === 1, afterDaily.json?.claimable);
+
+    const playActive = await api("/api/mc/playtime", {
+      method: "POST",
+      serverToken: TOKEN,
+      body: { entries: [{ login: "Snegovik", seconds: 60, active: true }] },
+    });
+    check("плагину приходит уровень пропуска", playActive.json?.players?.Snegovik?.passLevel === 1, playActive.json?.players?.Snegovik);
+    await api("/api/mc/playtime", {
+      method: "POST",
+      serverToken: TOKEN,
+      body: { entries: [{ login: "Snegovik", seconds: 60, active: false }] },
+    });
+    const afterPlay = await api("/api/pass", { cookie: skater.session });
+    check("минута активной игры — 10 опыта, афк — ноль", afterPlay.json?.xp === 1210, afterPlay.json?.xp);
+
+    const tooEarly = await api("/api/pass/claim", {
+      method: "POST",
+      cookie: skater.session,
+      body: { level: 2, track: "FREE" },
+    });
+    check("награду чужого уровня не забрать", tooEarly.status === 400, tooEarly.json);
+
+    const premiumLocked = await api("/api/pass/claim", {
+      method: "POST",
+      cookie: skater.session,
+      body: { level: 1, track: "PREMIUM" },
+    });
+    check("премиум-награду без премиума не забрать", premiumLocked.status === 400, premiumLocked.json);
+
+    const claimOne = await api("/api/pass/claim", {
+      method: "POST",
+      cookie: skater.session,
+      body: { level: 1, track: "FREE" },
+    });
+    check("награда уровня забирается", claimOne.json?.claimed?.[0]?.title?.includes("Снежок"), claimOne.json);
+    const claimTwice = await api("/api/pass/claim", {
+      method: "POST",
+      cookie: skater.session,
+      body: { level: 1, track: "FREE" },
+    });
+    check("дважды одну награду не забрать", claimTwice.status === 400, claimTwice.json);
+
+    const wearTitle = await api("/api/cosmetics/equip", {
+      method: "POST",
+      cookie: skater.session,
+      body: { key: "w_title_snowball", equipped: true },
+    });
+    check("титул из пропуска надевается", wearTitle.status === 200, wearTitle.json);
+
+    const buyPremium = await api("/api/pass/buy", {
+      method: "POST",
+      cookie: skater.session,
+      body: { what: "premium" },
+    });
+    check("премиум покупается", buyPremium.json?.state?.premium === true, buyPremium.json);
+    const afterPremium = await api("/api/me", { cookie: skater.session });
+    check("за премиум списано 990 VC", afterPremium.json?.balanceVc === 4010, afterPremium.json?.balanceVc);
+
+    const premiumAgain = await api("/api/pass/buy", {
+      method: "POST",
+      cookie: skater.session,
+      body: { what: "premium" },
+    });
+    check("второй раз премиум не продаётся", premiumAgain.status === 400, premiumAgain.json);
+
+    const claimPremium = await api("/api/pass/claim", { method: "POST", cookie: skater.session, body: {} });
+    const premiumTitles = (claimPremium.json?.claimed ?? []).map((entry) => entry.title).join(" | ");
+    check(
+      "пройденный уровень отдаёт премиум сразу после покупки",
+      premiumTitles.includes("Зимний") && premiumTitles.includes("Иней"),
+      claimPremium.json?.claimed,
+    );
+
+    const buyLevels = await api("/api/pass/buy", {
+      method: "POST",
+      cookie: skater.session,
+      body: { what: "levels", count: 14 },
+    });
+    check("уровни покупаются", buyLevels.json?.state?.level === 15, buyLevels.json?.state?.level);
+    check("начатый уровень не сгорает", buyLevels.json?.state?.xp === 15_210, buyLevels.json?.state?.xp);
+    const afterLevels = await api("/api/me", { cookie: skater.session });
+    check("за четырнадцать уровней — 2100 VC", afterLevels.json?.balanceVc === 1910, afterLevels.json?.balanceVc);
+
+    const overBuy = await api("/api/pass/buy", {
+      method: "POST",
+      cookie: skater.session,
+      body: { what: "levels", count: 100 },
+    });
+    check(
+      "без денег уровни не покупаются",
+      overBuy.status === 400 && String(overBuy.json?.error).includes("Недостаточно"),
+      overBuy.json,
+    );
+
+    const claimAll = await api("/api/pass/claim", { method: "POST", cookie: skater.session, body: {} });
+    const allTitles = (claimAll.json?.claimed ?? []).map((entry) => entry.title);
+    check("«забрать всё» отдаёт обе ветки", allTitles.length >= 28, allTitles.length);
+    check("после «забрать всё» ждать нечего", claimAll.json?.state?.claimable === 0, claimAll.json?.state?.claimable);
+
+    const parcelsElsewhere = await api("/api/mc/actions?online=Steve", { serverToken: TOKEN });
+    check(
+      "посылки офлайн-игрока не занимают чужую выдачу",
+      !(parcelsElsewhere.json?.actions ?? []).some((action) => action.login === "Snegovik"),
+      parcelsElsewhere.json?.actions?.map((action) => action.login),
+    );
+    const parcels = await api("/api/mc/actions?online=Snegovik", { serverToken: TOKEN });
+    const steak = (parcels.json?.actions ?? []).find(
+      (action) => action.kind === "GIVE_ITEM" && action.payload?.title === "32 стейка",
+    );
+    check("предмет уровня ждёт игрока посылкой", steak?.payload?.items?.[0]?.material === "COOKED_BEEF", parcels.json?.actions);
+    const pickaxe = (parcels.json?.actions ?? []).find((action) => action.payload?.title === "Ледоруб");
+    check("в посылке именной предмет с зачарованиями", pickaxe?.payload?.items?.[0]?.enchants?.efficiency === 3, pickaxe);
+
+    const passShop = await api("/api/mc/shop?login=Snegovik", { serverToken: TOKEN });
+    const passCharges = (passShop.json?.items ?? []).reduce((sum, item) => sum + (item.chargesLeft ?? 0), 0);
+    check("заряды из пропуска видны магазину", passCharges > 0, passShop.json?.items);
+
+    const gameMenu = await api("/api/mc/pass?login=Snegovik", { serverToken: TOKEN });
+    check("меню в игре получает девять уровней", gameMenu.json?.levels?.length === 9, gameMenu.json?.levels?.length);
+    check("меню открывается на странице текущего уровня", gameMenu.json?.from === 10, gameMenu.json?.from);
+
+    const gameClaim = await api("/api/mc/pass/claim", {
+      method: "POST",
+      serverToken: TOKEN,
+      body: { login: "Snegovik", level: 1, track: "FREE" },
+    });
+    check("из игры повторный клик получает отказ словами", gameClaim.json?.status === "error", gameClaim.json);
+
+    const bundler = await register("Yolka");
+    const bundlerMe = await api("/api/me", { cookie: bundler.session });
+    await api("/api/panel/balance", {
+      method: "POST",
+      cookie: steve.session,
+      body: { userId: bundlerMe.json.id, amount: 3000, reason: "тест набора" },
+    });
+    const bundle = await api("/api/mc/pass/buy", {
+      method: "POST",
+      serverToken: TOKEN,
+      body: { login: "Yolka", what: "bundle" },
+    });
+    check("набор из игры даёт премиум и 25 уровней", bundle.json?.premium === true && bundle.json?.level === 25, bundle.json);
+    check("за набор списано 2490 VC", bundle.json?.balanceVc === 510, bundle.json);
+
+    const passPage = await fetch(BASE + "/pass");
+    const passHtml = await passPage.text();
+    check("страница пропуска открыта всем", passPage.status === 200, { status: passPage.status });
+    check("на странице видны задания", passHtml.includes("Задания дня"), null);
+
+    const passStopped = await api("/api/panel/pass", {
+      method: "POST",
+      cookie: steve.session,
+      body: { mode: "stop" },
+    });
+    check("пропуск останавливается", passStopped.json?.enabled === false, passStopped.json);
+    const noChallenges = await api("/api/mc/quests?login=Snegovik", { serverToken: TOKEN });
+    check("без сезона заданий нет", (noChallenges.json?.challenges?.length ?? -1) === 0, noChallenges.json?.challenges);
+    const levelsOff = await api("/api/pass/buy", {
+      method: "POST",
+      cookie: skater.session,
+      body: { what: "levels", count: 1 },
+    });
+    check("без сезона уровни не продаются", levelsOff.status === 400, levelsOff.json);
+    const claimAfter = await api("/api/pass/claim", { method: "POST", cookie: bundler.session, body: {} });
+    check("заработанное забирается и после конца сезона", (claimAfter.json?.claimed?.length ?? 0) > 0, claimAfter.json);
+
+    // Плагин выдал бы посылки, как только игроки зашли, и подтвердил бы их.
+    // Делаем то же самое: неподтверждённые посылки остались бы в очереди и
+    // мешали разделам ниже, которые читают её без списка игроков в сети.
+    const leftovers = await api("/api/mc/actions?online=Snegovik,Yolka", { serverToken: TOKEN });
+    const parcelIds = (leftovers.json?.actions ?? [])
+      .filter((action) => action.login === "Snegovik" || action.login === "Yolka")
+      .map((action) => action.id);
+    const acked = await api("/api/mc/actions", { method: "POST", serverToken: TOKEN, body: { ids: parcelIds } });
+    check("выданные посылки подтверждаются", acked.json?.marked === parcelIds.length, acked.json);
+
+    await api("/api/panel/pass", { method: "POST", cookie: steve.session, body: { mode: "schedule" } });
+    void skater;
+  }
+
   console.log("— Мост чата с Telegram —");
   const chatNoToken = await api("/api/mc/chat", { method: "POST", body: { lines: [] } });
   check("мост чата закрыт без токена", chatNoToken.status === 401);

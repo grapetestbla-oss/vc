@@ -7,14 +7,20 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextColor;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
+import org.bukkit.entity.Ageable;
+import org.bukkit.entity.Breedable;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Fox;
 import org.bukkit.entity.Mob;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.TextDisplay;
+import org.bukkit.entity.Wolf;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.util.Transformation;
 import org.joml.Vector3f;
@@ -212,12 +218,39 @@ public final class CosmeticEngine {
                 if (pet.payload().has("glowing") && pet.payload().get("glowing").getAsBoolean()) {
                     living.setGlowing(true);
                 }
+                dress(living, pet.payload());
                 pets.put(player.getUniqueId(), living.getUniqueId());
             } else {
                 entity.remove();
             }
         } catch (IllegalArgumentException e) {
             plugin.getLogger().log(Level.WARNING, "Не удалось создать питомца " + pet.key(), e);
+        }
+    }
+
+    /**
+     * Детёныш и окрас. Зимние питомцы — это не новые мобы, а привычные в
+     * другом виде: белый лис, снежный волк, медвежонок. Без этого шага вместо
+     * северного лисёнка за игроком бежал бы рыжий взрослый лис.
+     */
+    private void dress(LivingEntity living, JsonObject payload) {
+        if (payload.has("baby") && payload.get("baby").getAsBoolean() && living instanceof Ageable ageable) {
+            ageable.setBaby();
+            // Иначе через двадцать минут детёныш вырастет прямо на поводке.
+            if (living instanceof Breedable breedable) breedable.setAgeLock(true);
+        }
+        if (!payload.has("variant")) return;
+        String variant = payload.get("variant").getAsString();
+        try {
+            if (living instanceof Fox fox) {
+                fox.setFoxType(Fox.Type.valueOf(variant));
+            } else if (living instanceof Wolf wolf) {
+                Wolf.Variant value = Registry.WOLF_VARIANT.get(
+                        NamespacedKey.minecraft(variant.toLowerCase(java.util.Locale.ROOT)));
+                if (value != null) wolf.setVariant(value);
+            }
+        } catch (IllegalArgumentException e) {
+            plugin.getLogger().warning("Неизвестный окрас питомца: " + variant);
         }
     }
 
@@ -288,8 +321,7 @@ public final class CosmeticEngine {
 
         if (payload.has("sound")) {
             try {
-                Sound sound = org.bukkit.Registry.SOUNDS.get(org.bukkit.NamespacedKey.minecraft(
-                        payload.get("sound").getAsString().toLowerCase(java.util.Locale.ROOT)));
+                Sound sound = sound(payload.get("sound").getAsString());
                 if (sound != null) {
                     boolean global = payload.has("global") && payload.get("global").getAsBoolean();
                     if (global) {
@@ -380,6 +412,24 @@ public final class CosmeticEngine {
         if (pet.getWorld() != player.getWorld() || pet.getLocation().distanceSquared(target) > 2.0) {
             pet.teleport(target);
         }
+    }
+
+    /**
+     * Звук по имени из каталога. Каталог пишет имена констант
+     * (ENTITY_PLAYER_LEVELUP), а реестр знает ключи с точками
+     * (entity.player.levelup), и прямой поиск по нижнему регистру не находил
+     * ничего — эффекты входа были немыми. Константы ищем по имени поля.
+     */
+    private Sound sound(String name) {
+        try {
+            Object value = Sound.class.getField(name).get(null);
+            if (value instanceof Sound sound) return sound;
+        } catch (ReflectiveOperationException ignored) {
+            // Не константа — может быть, это уже ключ реестра.
+        }
+        Sound sound = Registry.SOUNDS.get(NamespacedKey.minecraft(name.toLowerCase(java.util.Locale.ROOT)));
+        if (sound == null) plugin.getLogger().warning("Неизвестный звук: " + name);
+        return sound;
     }
 
     private Particle particle(String name) {

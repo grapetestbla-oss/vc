@@ -1,5 +1,6 @@
 import { db } from "./db";
 import { applyTransaction } from "./economy";
+import { addXp, XP_PER_VOTE } from "./pass";
 
 /**
  * Голоса за сервер в мониторинге top-minecrafter.
@@ -207,6 +208,9 @@ export async function syncVotes(): Promise<SyncResult> {
         payload: { amountVc, streak: vote.streak } as never,
       },
     });
+    // Голос двигает и пропуск: это самый дешёвый способ поднять сервер в
+    // мониторинге, и игроку стоит напоминать о нём не только монетами.
+    await addXp(player.id, XP_PER_VOTE);
     rewarded.push({ login: player.login, amountVc, streak: vote.streak });
   }
 

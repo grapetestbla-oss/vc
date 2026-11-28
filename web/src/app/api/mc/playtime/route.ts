@@ -4,6 +4,7 @@ import { rewardPendingPromo } from "@/lib/promo";
 import { addActiveTime, goalSeconds, rewardVc } from "@/lib/daily";
 import { levelFromPlaytime } from "@/lib/levels";
 import { grantLevelRewards } from "@/lib/progress";
+import { addXp, levelFromXp, PASS_SEASON, xpForActiveSeconds } from "@/lib/pass";
 
 /**
  * Плагин раз в минуту присылает наигранные секунды по онлайн-игрокам и
@@ -60,6 +61,16 @@ export async function POST(request: Request) {
           rewardVc: rewardVc(),
         };
 
+    // Опыт пропуска — только за активные секунды, по той же причине, что и
+    // норма: оставленный на ночь клиент не должен прокачивать триста уровней.
+    const passGain = entry.active ? await addXp(player.id, xpForActiveSeconds(seconds)) : null;
+    const passRow = passGain
+      ? null
+      : await db.passProgress.findUnique({
+          where: { userId_seasonKey: { userId: player.id, seasonKey: PASS_SEASON } },
+          select: { xp: true },
+        });
+
     const fresh = await db.user.findUnique({
       where: { id: player.id },
       select: { balanceVc: true, playtimeSec: true },
@@ -74,6 +85,8 @@ export async function POST(request: Request) {
       justRewarded: daily.justRewarded,
       rewardVc: daily.rewardVc,
       ...(levelPayout ? { levelPayout } : {}),
+      passLevel: passGain?.level ?? levelFromXp(passRow?.xp ?? 0),
+      ...(passGain?.leveledUp ? { passLevelUp: passGain.level } : {}),
     };
   }
 

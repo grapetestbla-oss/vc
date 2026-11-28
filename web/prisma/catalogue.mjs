@@ -7,6 +7,8 @@
  * частицы.
  */
 
+import { WINTER_COSMETICS } from "./winter.mjs";
+
 const SEASON = "season-1";
 
 export const COSMETICS = [
@@ -518,6 +520,9 @@ export const COSMETICS = [
     seasonKey: SEASON,
     obtainable: false,
   },
+  // Зимний пропуск: предметы живут в своём файле, чтобы не теряться среди
+  // сезонных кейсов.
+  ...WINTER_COSMETICS,
 ];
 
 export const COLLECTIONS = [

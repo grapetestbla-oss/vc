@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { serverTokenValid, unauthorized } from "@/lib/mcauth";
 import { flushQuests, getEvent, questStates, type QuestEntry } from "@/lib/quests";
+import { challengeStates, getPassWindow } from "@/lib/pass";
 
 /** Состояние заданий игрока: меню ивента в игре рисуется отсюда. */
 export async function GET(request: Request) {
@@ -11,9 +12,14 @@ export async function GET(request: Request) {
     ? await db.user.findUnique({ where: { login }, select: { id: true } })
     : null;
 
+  // Задания пропуска отдаём рядом с заданиями ивента: плагин считает их одним
+  // счётчиком, а показывает в разных меню.
+  const window = await getPassWindow();
   return Response.json({
     event: await getEvent(),
     quests: await questStates(user?.id ?? null),
+    pass: { enabled: window.enabled, day: window.day, week: window.week },
+    challenges: await challengeStates(user?.id ?? null, window),
   });
 }
 

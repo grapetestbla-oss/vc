@@ -6,7 +6,18 @@ import host.vanilla.core.VanillaCorePlugin;
 import host.vanilla.core.util.Accounts;
 import host.vanilla.core.util.Messages;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+import org.bukkit.Color;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
+import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.EnchantmentStorageMeta;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.LeatherArmorMeta;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -14,8 +25,8 @@ import java.util.Map;
 
 /**
  * Поручения с сайта: очистка инвентаря после обнуления аккаунта, слепок
- * инвентаря для панели, покупка в магазине, скин из кабинета и спасибо за
- * голос в мониторинге.
+ * инвентаря для панели, покупка в магазине, скин из кабинета, спасибо за
+ * голос в мониторинге и посылки из зимнего пропуска.
  * Выполняем только для игроков в сети, остальные поручения остаются в очереди
  * и подтверждаются, лишь когда действительно исполнены.
  */
@@ -32,7 +43,14 @@ public final class ActionRunner {
     public void poll() {
         if (plugin.getServer().getOnlinePlayers().isEmpty()) return;
 
-        plugin.api().onMain(plugin.api().get("/api/mc/actions"), response -> {
+        // Называем, кто в сети: поручения офлайн-игроков (посылки из пропуска,
+        // забранные на сайте) иначе занимали бы всю выдачу и задерживали чужие.
+        List<String> online = new ArrayList<>();
+        for (Player player : plugin.getServer().getOnlinePlayers()) online.add(Accounts.name(player));
+        String query = "/api/mc/actions?online="
+                + java.net.URLEncoder.encode(String.join(",", online), java.nio.charset.StandardCharsets.UTF_8);
+
+        plugin.api().onMain(plugin.api().get(query), response -> {
             if (response.get("_status").getAsInt() != 200 || !response.has("actions")) return;
 
             JsonArray items = response.getAsJsonArray("actions");
@@ -74,6 +92,13 @@ public final class ActionRunner {
                     done.add(item.get("id").getAsString());
                 }
 
+                // Посылка из пропуска: предмет живёт в игре, сайт его только
+                // обещает. Подтверждаем после выдачи — рестарт не потеряет вещь
+                // и не выдаст её дважды.
+                if ("GIVE_ITEM".equals(kind) && giveItems(player, item)) {
+                    done.add(item.get("id").getAsString());
+                }
+
                 // Покупка на сайте: включаем её в игре, не дожидаясь перезахода.
                 if ("REFRESH_SHOP".equals(kind)) {
                     plugin.shop().refresh(player, () -> {
@@ -87,6 +112,96 @@ public final class ActionRunner {
                 plugin.api().post("/api/mc/actions", Map.of("ids", done));
             }
         });
+    }
+
+    /**
+     * Выдаёт предметы посылки. Что не влезло в рюкзак, падает к ногам: держать
+     * посылку в очереди до освобождения места значило бы, что игрок с полным
+     * инвентарём не получит её никогда и даже не узнает почему.
+     */
+    private boolean giveItems(Player player, JsonObject item) {
+        JsonObject payload = item.has("payload") && item.get("payload").isJsonObject()
+                ? item.getAsJsonObject("payload")
+                : new JsonObject();
+        JsonArray stacks = payload.has("items") && payload.get("items").isJsonArray()
+                ? payload.getAsJsonArray("items")
+                : new JsonArray();
+
+        boolean dropped = false;
+        for (int i = 0; i < stacks.size(); i++) {
+            for (ItemStack stack : build(stacks.get(i).getAsJsonObject())) {
+                Map<Integer, ItemStack> left = player.getInventory().addItem(stack);
+                for (ItemStack rest : left.values()) {
+                    player.getWorld().dropItemNaturally(player.getLocation(), rest);
+                    dropped = true;
+                }
+            }
+        }
+
+        String title = payload.has("title") ? payload.get("title").getAsString() : "посылка";
+        player.sendMessage(messages.get("pass.gift", Map.of("title", title)));
+        if (dropped) player.sendMessage(messages.get("pass.gift-dropped"));
+        player.playSound(player.getLocation(), org.bukkit.Sound.ENTITY_ITEM_PICKUP, 0.8f, 0.8f);
+        return true;
+    }
+
+    /** Собирает предмет по описанию с сайта; большие количества режет на стаки. */
+    private List<ItemStack> build(JsonObject spec) {
+        List<ItemStack> result = new ArrayList<>();
+        Material material = Material.matchMaterial(spec.get("material").getAsString());
+        if (material == null || !material.isItem()) {
+            plugin.getLogger().warning("Посылка: неизвестный предмет " + spec.get("material").getAsString());
+            return result;
+        }
+
+        int amount = spec.has("amount") ? Math.max(1, spec.get("amount").getAsInt()) : 1;
+        ItemStack template = new ItemStack(material);
+        ItemMeta meta = template.getItemMeta();
+        if (meta != null) {
+            if (spec.has("name")) {
+                meta.displayName(Component.text(spec.get("name").getAsString(), NamedTextColor.AQUA)
+                        .decoration(TextDecoration.ITALIC, false));
+            }
+            if (spec.has("lore") && spec.get("lore").isJsonArray()) {
+                List<Component> lore = new ArrayList<>();
+                for (var line : spec.getAsJsonArray("lore")) {
+                    lore.add(Component.text(line.getAsString(), NamedTextColor.GRAY)
+                            .decoration(TextDecoration.ITALIC, false));
+                }
+                meta.lore(lore);
+            }
+            if (spec.has("enchants") && spec.get("enchants").isJsonObject()) {
+                for (var entry : spec.getAsJsonObject("enchants").entrySet()) {
+                    Enchantment enchantment = Registry.ENCHANTMENT.get(NamespacedKey.minecraft(entry.getKey()));
+                    if (enchantment == null) {
+                        plugin.getLogger().warning("Посылка: неизвестное зачарование " + entry.getKey());
+                        continue;
+                    }
+                    int level = entry.getValue().getAsInt();
+                    // Книга хранит зачарование «в себе», а не носит его: обычное
+                    // addEnchant сделало бы зачарованную, но бесполезную книгу.
+                    if (meta instanceof EnchantmentStorageMeta book) {
+                        book.addStoredEnchant(enchantment, level, true);
+                    } else {
+                        meta.addEnchant(enchantment, level, true);
+                    }
+                }
+            }
+            if (spec.has("color") && meta instanceof LeatherArmorMeta leather) {
+                String hex = spec.get("color").getAsString().replace("#", "");
+                leather.setColor(Color.fromRGB(Integer.parseInt(hex, 16)));
+            }
+            template.setItemMeta(meta);
+        }
+
+        int max = Math.max(1, material.getMaxStackSize());
+        while (amount > 0) {
+            ItemStack stack = template.clone();
+            stack.setAmount(Math.min(max, amount));
+            amount -= stack.getAmount();
+            result.add(stack);
+        }
+        return result;
     }
 
     private void thanksForVote(Player player, JsonObject item) {

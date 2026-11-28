@@ -106,7 +106,7 @@ cosmetics:
 
 season:
   # Название сезона: видно в списке игроков и в приветствии при входе.
-  name: "Season I"
+  name: "Season II · Зима"
   tab-enabled: true
   tab-refresh-seconds: 3
 
@@ -340,6 +340,17 @@ messages:
   quest.api-down: "<red>Сайт не отвечает, задания недоступны."
   quest.nothing: "<gray>В рюкзаке нечего сдавать по открытым заданиям."
   quest.delivered: "<green>Сдано предметов: <white><amount><green>."
+  pass.menu-title: "Зимний пропуск · уровень <level>"
+  pass.api-down: "<red>Сайт не отвечает, пропуск недоступен."
+  pass.challenge-done: "<aqua>❄ Задание <white><quest><aqua> выполнено: <white>+<xp><aqua> опыта пропуска."
+  pass.levelup: "<aqua>❄ Уровень пропуска <white><level><aqua>! Награды ждут в <white>/pass<aqua>."
+  pass.claimed: "<aqua>Получено: <white><items><aqua>."
+  pass.nothing: "<gray>Забирать пока нечего."
+  pass.error: "<red><message>"
+  pass.confirm: "<yellow>Нажмите ещё раз в течение 10 секунд, чтобы подтвердить покупку."
+  pass.bought: "<aqua>Готово! Уровень пропуска: <white><level><aqua>. Забирайте награды."
+  pass.gift: "<aqua>❄ Посылка из пропуска: <white><title><aqua>."
+  pass.gift-dropped: "<gray>Рюкзак полон — часть посылки упала к ногам."
   cases.menu-title: "Кейсы · <balance> VC"
   cases.spin-title: "Открываем кейс…"
   cases.won: "<gold>Из кейса: <yellow><prize>"

@@ -77,6 +77,10 @@ commands:
   event:
     description: "Осенний ивент: задания и сдача предметов"
     usage: /event [сдать]
+  pass:
+    description: "Зимний пропуск: уровни, награды и задания"
+    usage: /pass [сдать]
+    aliases: [пропуск, bp]
   vcflag:
     description: Сработка античита (вызывается античитом из консоли)
     usage: /vcflag <ник> [проверка] [уровень]

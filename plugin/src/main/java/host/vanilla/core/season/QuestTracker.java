@@ -56,11 +56,16 @@ public final class QuestTracker implements Listener {
     private final VanillaCorePlugin plugin;
     private final Messages messages;
 
-    /** Задания с сайта в порядке открытия. */
+    /** Задания с сайта в порядке открытия: ивент и следом задания пропуска. */
     private final List<JsonObject> quests = new ArrayList<>();
-    /** «BREAK:WHEAT» → ключ задания: по событию сразу видно, к чему оно относится. */
-    private final Map<String, String> index = new HashMap<>();
+    /**
+     * «BREAK:WHEAT» → ключи заданий. Список, а не одно значение: ель может
+     * идти и в задание дня, и в задание недели пропуска одновременно, и один
+     * сломанный блок должен засчитаться обоим.
+     */
+    private final Map<String, List<String>> index = new HashMap<>();
     private boolean eventOn;
+    private boolean passOn;
 
     /** Что накопилось и ещё не ушло: игрок → «задание|предмет» → сколько. */
     private final Map<UUID, Map<String, Integer>> pending = new HashMap<>();
@@ -80,16 +85,33 @@ public final class QuestTracker implements Listener {
         return eventOn;
     }
 
+    /** Идёт ли зимний пропуск: меню /pass без него показывает только анонс. */
+    public boolean passRunning() {
+        return passOn;
+    }
+
+    /** Есть ли вообще что считать — иначе события пропускаем с порога. */
+    private boolean counting() {
+        return eventOn || passOn;
+    }
+
     /** Забирает с сайта список заданий и строит указатель «что к чему относится». */
     private void refresh() {
         plugin.api().onMain(plugin.api().get("/api/mc/quests"), response -> {
             if (response.get("_status").getAsInt() != 200) return;
 
             eventOn = response.getAsJsonObject("event").get("enabled").getAsBoolean();
+            passOn = response.has("pass") && response.get("pass").isJsonObject()
+                    && response.getAsJsonObject("pass").get("enabled").getAsBoolean();
             quests.clear();
             index.clear();
 
-            JsonArray list = response.getAsJsonArray("quests");
+            JsonArray list = new JsonArray();
+            list.addAll(response.getAsJsonArray("quests"));
+            // Сайт до пропуска этого поля не присылал — старый ответ не ломает плагин.
+            if (response.has("challenges") && response.get("challenges").isJsonArray()) {
+                list.addAll(response.getAsJsonArray("challenges"));
+            }
             for (int i = 0; i < list.size(); i++) {
                 JsonObject quest = list.get(i).getAsJsonObject();
                 quests.add(quest);
@@ -98,7 +120,8 @@ public final class QuestTracker implements Listener {
                 String goal = quest.get("goal").getAsString();
                 JsonArray tokens = quest.getAsJsonArray("tokens");
                 for (int t = 0; t < tokens.size(); t++) {
-                    index.put(goal + ":" + tokens.get(t).getAsString(), quest.get("key").getAsString());
+                    index.computeIfAbsent(goal + ":" + tokens.get(t).getAsString(), key -> new ArrayList<>())
+                            .add(quest.get("key").getAsString());
                 }
             }
         });
@@ -108,7 +131,7 @@ public final class QuestTracker implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBreak(BlockBreakEvent event) {
-        if (!eventOn) return;
+        if (!counting()) return;
         Material material = event.getBlock().getType();
 
         // Недозрелые посевы не в счёт: иначе задание закрывалось бы вытаптыванием
@@ -122,7 +145,7 @@ public final class QuestTracker implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onKill(EntityDeathEvent event) {
-        if (!eventOn) return;
+        if (!counting()) return;
         Player killer = event.getEntity().getKiller();
         if (killer == null) return;
         count(killer, "KILL", event.getEntityType().name());
@@ -130,7 +153,7 @@ public final class QuestTracker implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onCraft(CraftItemEvent event) {
-        if (!eventOn) return;
+        if (!counting()) return;
         if (!(event.getWhoClicked() instanceof Player player)) return;
 
         ItemStack result = event.getRecipe().getResult();
@@ -162,10 +185,10 @@ public final class QuestTracker implements Listener {
     }
 
     private void count(Player player, String goal, String token, int amount) {
-        String quest = index.get(goal + ":" + token);
-        if (quest == null || amount <= 0) return;
-        pending.computeIfAbsent(player.getUniqueId(), id -> new LinkedHashMap<>())
-                .merge(quest + "|" + token, amount, Integer::sum);
+        List<String> keys = index.get(goal + ":" + token);
+        if (keys == null || amount <= 0) return;
+        Map<String, Integer> counters = pending.computeIfAbsent(player.getUniqueId(), id -> new LinkedHashMap<>());
+        for (String quest : keys) counters.merge(quest + "|" + token, amount, Integer::sum);
     }
 
     // ─────────────────────────────── отправка ───────────────────────────────
@@ -207,6 +230,13 @@ public final class QuestTracker implements Listener {
     /** Круг закрыт — говорим об этом, остальное игрок смотрит в меню сам. */
     private void announce(Player player, JsonObject result) {
         if (!result.get("completed").getAsBoolean()) return;
+        if (result.get("key").getAsString().startsWith("pass:")) {
+            player.sendMessage(messages.get("pass.challenge-done", Map.of(
+                    "quest", title(result.get("key").getAsString()),
+                    "xp", result.has("xp") ? result.get("xp").getAsString() : "0")));
+            player.playSound(player.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.8f, 1.2f);
+            return;
+        }
         player.sendMessage(messages.get("quest.done", Map.of(
                 "quest", title(result.get("key").getAsString()),
                 "cooldown", human(result.get("cooldownSec").getAsInt()))));
@@ -342,11 +372,19 @@ public final class QuestTracker implements Listener {
                         player.sendMessage(messages.get("quest.api-down"));
                         return;
                     }
-                    if (!response.getAsJsonObject("event").get("enabled").getAsBoolean()) {
+                    boolean event = response.getAsJsonObject("event").get("enabled").getAsBoolean();
+                    JsonArray list = new JsonArray();
+                    if (event) list.addAll(response.getAsJsonArray("quests"));
+                    // Сдача одна на ивент и пропуск: два слова для одного действия
+                    // игроку запоминать незачем.
+                    if (response.has("challenges") && response.get("challenges").isJsonArray()) {
+                        list.addAll(response.getAsJsonArray("challenges"));
+                    }
+                    if (list.isEmpty()) {
                         player.sendMessage(messages.get("quest.off"));
                         return;
                     }
-                    takeAndSend(player, response.getAsJsonArray("quests"));
+                    takeAndSend(player, list);
                 });
     }
 
@@ -357,7 +395,8 @@ public final class QuestTracker implements Listener {
             JsonObject quest = list.get(i).getAsJsonObject();
             if (!quest.get("open").getAsBoolean()) continue;
             if (!"DELIVER".equals(quest.get("goal").getAsString())) continue;
-            if (quest.get("cooldownSec").getAsInt() > 0) continue;
+            if (quest.has("cooldownSec") && quest.get("cooldownSec").getAsInt() > 0) continue;
+            if (quest.has("done") && quest.get("done").getAsBoolean()) continue;
 
             int left = quest.get("target").getAsInt() - quest.get("amount").getAsInt();
             if (left <= 0) continue;

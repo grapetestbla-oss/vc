@@ -1,5 +1,6 @@
 import { db } from "./db";
 import { audit } from "./audit";
+import { advanceChallenge, isPassQuest } from "./pass";
 
 /**
  * Осенний ивент: большие задания за кейсы.
@@ -374,9 +375,24 @@ export async function flushQuests(options: {
 }): Promise<QuestAdvance[]> {
   const done: QuestAdvance[] = [];
   for (const entry of options.entries.slice(0, 64)) {
+    const questKey = String(entry.quest ?? "");
+    // Задания пропуска идут тем же каналом, что и ивент: плагину незачем
+    // знать, чьё это задание, — он называет, что сломал или убил, а сайт
+    // разбирает, куда это засчитать.
+    if (isPassQuest(questKey)) {
+      const result = await advanceChallenge({
+        userId: options.userId,
+        key: questKey,
+        token: String(entry.token ?? ""),
+        amount: Number(entry.amount ?? 0),
+        now: options.now,
+      });
+      if (!("error" in result)) done.push(result);
+      continue;
+    }
     const result = await advanceQuest({
       userId: options.userId,
-      questKey: String(entry.quest ?? ""),
+      questKey,
       token: String(entry.token ?? ""),
       amount: Number(entry.amount ?? 0),
       now: options.now,

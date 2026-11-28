@@ -79,7 +79,7 @@ export async function buyShopItem(userId: string, key: string) {
  * надо сказать: иначе купленное включалось бы только после перезахода. Кладём
  * поручение, плагин заберёт его на ближайшем опросе.
  */
-async function notifyServer(userId: string, login: string) {
+export async function notifyServer(userId: string, login: string) {
   const waiting = await db.serverAction.findFirst({
     where: { userId, kind: "REFRESH_SHOP", deliveredAt: null },
     select: { id: true },
