@@ -10,7 +10,7 @@ import { useT } from "./LangProvider";
 
 const LINKS = [
   { href: "/pass", label: "Зимний пропуск" },
-  { href: "/news", label: "Новости" },
+  { href: "/states", label: "Государства" },
   { href: "/event", label: "Осенний ивент" },
   { href: "/giveaways", label: "Розыгрыши" },
   { href: "/cases", label: "Кейсы" },
@@ -18,7 +18,6 @@ const LINKS = [
   { href: "/donate", label: "Привилегии" },
   { href: "/collection", label: "Коллекция" },
   { href: "/games", label: "Игры" },
-  { href: "/partners", label: "Партнёрам" },
 ];
 
 export default function SiteHeader({
@@ -57,8 +56,8 @@ export default function SiteHeader({
 
   // Ссылки в строку — только с 1720 пикселей: десять разделов и кнопки справа
   // (у админа их пять) на ноутбучной ширине не помещались и толкали страницу
-  // вбок. «Правила» убраны из шапки совсем — они есть в подвале каждой
-  // страницы.
+  // вбок. «Правила», «Новости» и «Партнёрам» живут в подвале каждой
+  // страницы — в шапке остаётся то, ради чего на сайт заходят.
 
   return (
     <header

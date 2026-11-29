@@ -93,6 +93,8 @@ model User {
   questProgress        QuestProgress[]
   passProgress         PassProgress[]
   passClaims           PassClaim[]
+  stateMember          StateMember?
+  stateInvites         StateInvite[]
   diceChallenges       DiceMatch[]          @relation("DiceChallenger")
   diceOpponents        DiceMatch[]          @relation("DiceOpponent")
   diceWins             DiceMatch[]          @relation("DiceWinner")
@@ -227,6 +229,7 @@ enum TxType {
   PARTNER_SHARE
   ADMIN_ADJUST
   PASS
+  STATE
 }
 
 model Transaction {
@@ -1151,4 +1154,99 @@ model PassClaim {
   createdAt DateTime @default(now())
 
   @@unique([userId, seasonKey, level, track])
+}
+
+// ──────────────────────────── Государства ──────────────────────────────
+
+/// Государство игроков. Земли за ним не закреплены — приватов на сервере нет,
+/// государство держится на людях, казне и дипломатии.
+model State {
+  id        String   @id @default(cuid())
+  /// Название для людей и его ключ в нижнем регистре: «Север» и «север» —
+  /// одно и то же государство.
+  name      String
+  nameKey   String   @unique
+  /// Метка в чате: 2–5 знаков, заглавные.
+  tag       String   @unique
+  color     String   @default("#9fe3ff")
+  motto     String   @default("")
+  treasuryVc Int     @default(0)
+  /// Столица — точка в мире, куда граждане телепортируются по /state столица.
+  capital   String?
+  createdAt DateTime @default(now())
+
+  members   StateMember[]
+  invites   StateInvite[]
+  events    StateEvent[]
+}
+
+model StateMember {
+  id       String   @id @default(cuid())
+  stateId  String
+  state    State    @relation(fields: [stateId], references: [id], onDelete: Cascade)
+  /// Один человек — одно государство: уникальный ключ держит это в базе.
+  userId   String   @unique
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// RULER, MINISTER, CITIZEN
+  role     String   @default("CITIZEN")
+  joinedAt DateTime @default(now())
+
+  @@index([stateId])
+}
+
+/// Приглашение от государства (INVITE) или заявка игрока (APPLICATION).
+model StateInvite {
+  id        String   @id @default(cuid())
+  stateId   String
+  state     State    @relation(fields: [stateId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind      String
+  createdAt DateTime @default(now())
+
+  @@unique([stateId, userId])
+  @@index([userId])
+}
+
+/// Отношения пары государств. Пара хранится одной строкой, младший id первым:
+/// иначе «A воюет с B» и «B воюет с A» жили бы двумя записями и расходились.
+model StateRelation {
+  id      String   @id @default(cuid())
+  aId     String
+  bId     String
+  /// ALLY или WAR
+  kind    String
+  /// Военный счёт: сколько раз граждане A убили граждан B и наоборот.
+  killsA  Int      @default(0)
+  killsB  Int      @default(0)
+  since   DateTime @default(now())
+
+  @@unique([aId, bId])
+  @@index([bId])
+}
+
+/// Предложение союза или мира: вступает в силу, только когда другая сторона
+/// согласится. Войну объявляют без согласия — на то она и война.
+model StateProposal {
+  id        String   @id @default(cuid())
+  fromId    String
+  toId      String
+  /// ALLY или PEACE
+  kind      String
+  createdAt DateTime @default(now())
+
+  @@unique([fromId, toId, kind])
+  @@index([toId])
+}
+
+/// Летопись: основание, вступления, войны, союзы. Её видно на странице
+/// государства — история и есть то, ради чего государство заводят.
+model StateEvent {
+  id        String   @id @default(cuid())
+  stateId   String
+  state     State    @relation(fields: [stateId], references: [id], onDelete: Cascade)
+  text      String
+  createdAt DateTime @default(now())
+
+  @@index([stateId, createdAt])
 }

@@ -120,6 +120,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               </a>
               <Link href="/rules" className="muted hover:text-white">{t("Правила")}</Link>
               <Link href="/news" className="muted hover:text-white">{t("Новости")}</Link>
+              <Link href="/partners" className="muted hover:text-white">{t("Партнёрам")}</Link>
               <Link href="/topup" className="muted hover:text-white">{t("Пополнение")}</Link>
               <Link href="/appeal" className="muted hover:text-white">{t("Разбан")}</Link>
               <Link href="/tickets" className="muted hover:text-white">{t("Поддержка")}</Link>

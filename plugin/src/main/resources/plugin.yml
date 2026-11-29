@@ -77,6 +77,13 @@ commands:
   event:
     description: "Осенний ивент: задания и сдача предметов"
     usage: /event [сдать]
+  state:
+    description: "Государства: основать, пригласить, война, союз, столица"
+    usage: /state [помощь]
+    aliases: [гос, g, gov]
+  sc:
+    description: "Чат государства"
+    usage: /sc <сообщение>
   kit:
     description: "Недельный набор привилегии"
     usage: /kit

@@ -38,6 +38,8 @@ import host.vanilla.core.season.GiveawayNotifier;
 import host.vanilla.core.season.ActivityTracker;
 import host.vanilla.core.season.DailyRestart;
 import host.vanilla.core.relics.Relics;
+import host.vanilla.core.states.StateCommand;
+import host.vanilla.core.states.StateManager;
 import host.vanilla.core.season.PassCommand;
 import host.vanilla.core.shop.KitCommand;
 import host.vanilla.core.season.PassMenu;
@@ -99,6 +101,7 @@ public final class VanillaCorePlugin extends JavaPlugin {
     private QuestTracker quests;
     private PassMenu passMenu;
     private Relics relics;
+    private StateManager states;
     private DiceGame dice;
     private ShopManager shop;
     private HomesManager homes;
@@ -149,6 +152,7 @@ public final class VanillaCorePlugin extends JavaPlugin {
         quests = new QuestTracker(this, messages);
         passMenu = new PassMenu(this, messages);
         relics = new Relics(this, messages);
+        states = new StateManager(this, messages);
         dice = new DiceGame(this, messages);
         shop = new ShopManager(this);
         homes = new HomesManager(this);
@@ -202,6 +206,7 @@ public final class VanillaCorePlugin extends JavaPlugin {
         manager.registerEvents(quests, this);
         manager.registerEvents(passMenu, this);
         manager.registerEvents(relics, this);
+        manager.registerEvents(states, this);
         manager.registerEvents(new ReportMenuListener(this, reports), this);
         manager.registerEvents(new CosmeticListener(this, cosmetics), this);
         manager.registerEvents(new ShopListener(this, shopCommands, messages), this);
@@ -226,6 +231,9 @@ public final class VanillaCorePlugin extends JavaPlugin {
         bind("event", new QuestCommand(this, messages));
         bind("pass", new PassCommand(this, messages));
         bind("kit", new KitCommand(this, messages));
+        StateCommand stateCommand = new StateCommand(this, messages);
+        bind("state", stateCommand);
+        bind("sc", stateCommand);
 
         for (String name : List.of("shop", "tpa", "tpaccept", "tpdeny", "sethome", "home", "homes",
                 "delhome", "back", "ec", "craft")) {
@@ -301,6 +309,7 @@ public final class VanillaCorePlugin extends JavaPlugin {
         // Задания ивента: список забирается с сайта, счётчики уходят пачками.
         quests.start();
         relics.start();
+        states.start();
         // Поручения с сайта (очистка инвентаря) забираем в том же ритме, что и новости.
         getServer().getScheduler().runTaskTimer(this, actions::poll,
                 config.newsPollSeconds * 20L + 40L, config.newsPollSeconds * 20L);
@@ -490,6 +499,8 @@ public final class VanillaCorePlugin extends JavaPlugin {
         nick = color != null ? nick.color(color) : nick.color(net.kyori.adventure.text.format.NamedTextColor.WHITE);
 
         Component name = prefix.isEmpty() ? nick : Messages.mm(prefix).append(nick);
+        // Метка государства — первой: по ней в чате сразу видно, кто чей.
+        if (states != null) name = states.tagFor(player).append(name);
         player.displayName(name);
         player.playerListName(name);
     }
@@ -559,6 +570,7 @@ public final class VanillaCorePlugin extends JavaPlugin {
         caseMenu.forget(player);
         quests.forget(player);
         passMenu.forget(player);
+        states.forget(player);
         homes.forget(player);
         checks.onQuit(player);
         esp.disable(player);
@@ -615,6 +627,7 @@ public final class VanillaCorePlugin extends JavaPlugin {
     public QuestTracker quests() { return quests; }
     public PassMenu passMenu() { return passMenu; }
     public Relics relics() { return relics; }
+    public StateManager states() { return states; }
     public SparkManager sparks() { return sparks; }
     public GiveawayNotifier giveaways() { return giveaways; }
     public JailJobs jailJobs() { return jailJobs; }

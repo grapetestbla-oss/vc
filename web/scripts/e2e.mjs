@@ -4133,6 +4133,155 @@ const run = async () => {
     await api("/api/panel/pass", { method: "POST", cookie: steve.session, body: { mode: "schedule" } });
   }
 
+  {
+    console.log("— Государства —");
+    const act = (who, action, args = {}) =>
+      api("/api/states/action", { method: "POST", cookie: who.session, body: { action, ...args } });
+    const statesPage = await fetch(BASE + "/states");
+    check("страница государств открыта всем", statesPage.status === 200, statesPage.status);
+
+    const vlad = await register("Vlad");
+    const oleg = await register("Oleg");
+    const petya = await register("Petya");
+    const ivan = await register("Ivan");
+    const katya = await register("Katya");
+
+    const tooYoung = await act(vlad, "create", { tag: "СЕВ", name: "Север" });
+    check("новичок государство не основывает", tooYoung.json?.ok === false && tooYoung.json?.message?.includes("уровня"), tooYoung.json);
+
+    // Третий уровень — девять часов игры. Тик плагина больше двух минут не
+    // засчитывает, поэтому наигрываем честно, пачкой за двоих.
+    for (let tick = 0; tick < 272; tick++) {
+      await api("/api/mc/playtime", {
+        method: "POST",
+        serverToken: TOKEN,
+        body: { entries: [{ login: "Vlad", seconds: 120 }, { login: "Oleg", seconds: 120 }] },
+      });
+    }
+    const broke = await act(vlad, "create", { tag: "СЕВ", name: "Север" });
+    check("без денег государство не основать", broke.json?.ok === false && broke.json?.message?.includes("VC"), broke.json);
+
+    for (const who of [vlad, oleg, petya]) {
+      const me = await api("/api/me", { cookie: who.session });
+      await api("/api/panel/balance", {
+        method: "POST",
+        cookie: steve.session,
+        body: { userId: me.json.id, amount: 2000, reason: "тест государств" },
+      });
+    }
+
+    const badTag = await act(vlad, "create", { tag: "A", name: "Север" });
+    check("тег из одного знака не принимается", badTag.json?.ok === false, badTag.json);
+    const north = await act(vlad, "create", { tag: "сев", name: "Север", motto: "Зима близко", color: "#9fe3ff" });
+    check("государство основано", north.json?.ok === true, north.json);
+    const vladMe = await api("/api/me", { cookie: vlad.session });
+    check("основание стоит 1000 VC", vladMe.json?.balanceVc === 1000, vladMe.json?.balanceVc);
+    const dupTag = await act(oleg, "create", { tag: "СЕВ", name: "Другое" });
+    check("занятый тег не отдаём", dupTag.json?.ok === false && dupTag.json?.message?.includes("занят"), dupTag.json);
+    const dupName = await act(oleg, "create", { tag: "ДР", name: "север" });
+    check("название сравнивается без регистра", dupName.json?.ok === false, dupName.json);
+    const south = await act(oleg, "create", { tag: "ЮГ", name: "Юг" });
+    check("второе государство основано", south.json?.ok === true, south.json);
+    const twice = await act(oleg, "create", { tag: "ЕЩЁ", name: "Ещё одно" });
+    check("второе государство тому же игроку не положено", twice.json?.ok === false, twice.json);
+
+    const invite = await act(vlad, "invite", { login: "petya" });
+    check("правитель приглашает", invite.json?.ok === true, invite.json);
+    const accepted = await act(petya, "accept", {});
+    check("приглашение принимается", accepted.json?.ok === true, accepted.json);
+    const citizenInvite = await act(petya, "invite", { login: "Ivan" });
+    check("гражданин не приглашает", citizenInvite.json?.ok === false, citizenInvite.json);
+
+    const applied = await act(ivan, "apply", { tag: "СЕВ" });
+    check("заявка подаётся", applied.json?.ok === true, applied.json);
+    const approved = await act(vlad, "approve", { login: "Ivan" });
+    check("правитель принимает заявку", approved.json?.ok === true, approved.json);
+    await act(oleg, "invite", { login: "Katya" });
+    await act(katya, "accept", { tag: "ЮГ" });
+
+    const plugin = await api("/api/mc/states", { serverToken: TOKEN });
+    const northForPlugin = plugin.json?.states?.find((state) => state.tag === "СЕВ");
+    check("плагин видит состав государства", northForPlugin?.members?.length === 3, northForPlugin?.members);
+    check("и роль правителя", northForPlugin?.members?.some((m) => m.login === "Vlad" && m.role === "RULER"), northForPlugin);
+    const noTokenStates = await api("/api/mc/states");
+    check("государства для плагина закрыты без токена", noTokenStates.status === 401);
+
+    const ministerWar = await act(petya, "war", { tag: "ЮГ" });
+    check("войну объявляет только правитель", ministerWar.json?.ok === false, ministerWar.json);
+    const war = await act(vlad, "war", { tag: "юг" });
+    check("война объявлена", war.json?.ok === true, war.json);
+    const warAgain = await act(vlad, "war", { tag: "ЮГ" });
+    check("дважды войну не объявить", warAgain.json?.ok === false, warAgain.json);
+    const allyAtWar = await act(oleg, "ally", { tag: "СЕВ" });
+    check("союз во время войны невозможен", allyAtWar.json?.ok === false, allyAtWar.json);
+    const relationForPlugin = (await api("/api/mc/states", { serverToken: TOKEN })).json?.relations ?? [];
+    check("плагин знает о войне", relationForPlugin.some((r) => r.kind === "WAR"), relationForPlugin);
+
+    const warKill = await api("/api/mc/states/kill", { method: "POST", serverToken: TOKEN, body: { killer: "Petya", victim: "Katya" } });
+    check("убийство врага идёт в военный счёт", warKill.json?.counted === true, warKill.json);
+    const ownKill = await api("/api/mc/states/kill", { method: "POST", serverToken: TOKEN, body: { killer: "Petya", victim: "Ivan" } });
+    check("убийство своего в счёт не идёт", ownKill.json?.counted === false, ownKill.json);
+    const outsiderKill = await api("/api/mc/states/kill", { method: "POST", serverToken: TOKEN, body: { killer: "Petya", victim: "Steve" } });
+    check("убийство вне войны в счёт не идёт", outsiderKill.json?.counted === false, outsiderKill.json);
+
+    const northPage = await (await fetch(BASE + "/states/" + encodeURIComponent("СЕВ"))).text();
+    check("на странице государства — счёт войны", northPage.includes("война 1:0"), null);
+    check("и летопись", northPage.includes("Летопись") && northPage.includes("основал государство"), null);
+
+    const peaceOffer = await act(vlad, "peace", { tag: "ЮГ" });
+    check("мир — сначала предложение", peaceOffer.json?.ok === true && peaceOffer.json?.message?.includes("отправлено"), peaceOffer.json);
+    const peace = await act(oleg, "peace", { tag: "СЕВ" });
+    check("встречное согласие заключает мир", peace.json?.ok === true && peace.json?.message?.includes("заключён"), peace.json);
+    const afterPeace = await (await fetch(BASE + "/states/" + encodeURIComponent("СЕВ"))).text();
+    check("в летописи обеих сторон — итоговый счёт", afterPeace.includes("счёт войны 1:0"), null);
+    await act(oleg, "ally", { tag: "СЕВ" });
+    const alliance = await act(vlad, "ally", { tag: "ЮГ" });
+    check("союз заключён по согласию обеих сторон", alliance.json?.ok === true && alliance.json?.message?.includes("Союз"), alliance.json);
+    const allyKill = await api("/api/mc/states/kill", { method: "POST", serverToken: TOKEN, body: { killer: "Petya", victim: "Katya" } });
+    check("после мира убийства в счёт не идут", allyKill.json?.counted === false, allyKill.json);
+
+    const badDonate = await act(petya, "donate", { amount: 0 });
+    check("пустой взнос не принимается", badDonate.json?.ok === false, badDonate.json);
+    const donate = await act(petya, "donate", { amount: 500 });
+    check("гражданин вносит в казну", donate.json?.ok === true, donate.json);
+    const pay = await act(vlad, "pay", { login: "Ivan", amount: 200 });
+    check("правитель платит из казны", pay.json?.ok === true, pay.json);
+    const ivanMe = await api("/api/me", { cookie: ivan.session });
+    check("выплата дошла", ivanMe.json?.balanceVc === 200, ivanMe.json?.balanceVc);
+    const overpay = await act(vlad, "pay", { login: "Ivan", amount: 1000 });
+    check("из казны не выплатить больше, чем в ней есть", overpay.json?.ok === false, overpay.json);
+
+    const motto = await api("/api/mc/states/action", {
+      method: "POST",
+      serverToken: TOKEN,
+      body: { login: "Vlad", action: "motto", args: { motto: "Север помнит" } },
+    });
+    check("команда из игры проходит тем же путём", motto.json?.ok === true, motto.json);
+    const capital = await api("/api/mc/states/action", {
+      method: "POST",
+      serverToken: TOKEN,
+      body: { login: "Vlad", action: "capital", args: { location: "world;100.5;64.0;-20.5;90.0;0.0" } },
+    });
+    check("столица назначается из игры", capital.json?.ok === true, capital.json);
+    const capitalForPlugin = (await api("/api/mc/states", { serverToken: TOKEN })).json?.states?.find((s) => s.tag === "СЕВ");
+    check("плагин знает столицу", capitalForPlugin?.capital === "world;100.5;64.0;-20.5;90.0;0.0", capitalForPlugin?.capital);
+
+    const rulerLeaves = await act(vlad, "leave");
+    check("правитель не уходит, не передав власть", rulerLeaves.json?.ok === false, rulerLeaves.json);
+    const kick = await act(vlad, "kick", { login: "Ivan" });
+    check("правитель изгоняет", kick.json?.ok === true, kick.json);
+    const transfer = await act(vlad, "transfer", { login: "Petya" });
+    check("власть передаётся", transfer.json?.ok === true, transfer.json);
+    const nowLeaves = await act(vlad, "leave");
+    check("бывший правитель может уйти", nowLeaves.json?.ok === true, nowLeaves.json);
+
+    const disband = await act(oleg, "disband");
+    check("правитель распускает государство", disband.json?.ok === true, disband.json);
+    const list = (await api("/api/mc/states", { serverToken: TOKEN })).json;
+    check("распущенного государства больше нет", !list?.states?.some((s) => s.tag === "ЮГ"), list?.states?.map((s) => s.tag));
+    check("и его союзов тоже", (list?.relations ?? []).length === 0, list?.relations);
+  }
+
   console.log("— Мост чата с Telegram —");
   const chatNoToken = await api("/api/mc/chat", { method: "POST", body: { lines: [] } });
   check("мост чата закрыт без токена", chatNoToken.status === 401);
