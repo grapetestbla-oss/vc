@@ -29,6 +29,7 @@ export function GiveawayForm() {
             description: data.get("description"),
             requiredHours: Number(data.get("hours") || 0),
             endsAt: data.get("endsAt") || null,
+            passTier: Number(data.get("passTier") || 0) || null,
           }),
         });
         const result = await response.json();
@@ -53,6 +54,15 @@ export function GiveawayForm() {
         <label className="block">
           <span className="eyebrow">Нужно часов на сервере</span>
           <input name="hours" type="number" className="input mt-1 w-full" defaultValue={15} min={0} />
+        </label>
+        <label className="block">
+          <span className="eyebrow">Выдать сам при розыгрыше</span>
+          <select name="passTier" className="input mt-1 w-full" defaultValue="">
+            <option value="">Ничего — приз выдаю руками</option>
+            <option value="1">Бронзовый пропуск</option>
+            <option value="2">Серебряный пропуск</option>
+            <option value="3">Золотой пропуск</option>
+          </select>
         </label>
         <label className="block">
           <span className="eyebrow">Приём заявок до — необязательно</span>

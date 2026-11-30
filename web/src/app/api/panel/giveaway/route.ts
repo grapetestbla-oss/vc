@@ -14,6 +14,7 @@ export async function POST(request: Request) {
     description?: string;
     requiredHours?: number;
     endsAt?: string | null;
+    passTier?: number | null;
   };
 
   try {
@@ -40,6 +41,7 @@ export async function POST(request: Request) {
       description: body.description ?? "",
       requiredHours: body.requiredHours ?? 15,
       endsAt: body.endsAt ? new Date(body.endsAt) : null,
+      passTier: body.passTier ? Number(body.passTier) : null,
     });
     return Response.json({ ok: true, giveawayId: giveaway.id });
   } catch (error) {

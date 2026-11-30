@@ -73,7 +73,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "Заявку уже разобрали" }, { status: 409 });
   }
 
-  const balance = await applyTransaction({
+  const balance = payment.vcAmount === 0 ? null : await applyTransaction({
     userId: payment.userId,
     type: "TOPUP",
     amount: payment.vcAmount,

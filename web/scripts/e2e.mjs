@@ -4107,6 +4107,49 @@ const run = async () => {
     check("повышение Hero → King — доплата 300 ₽", upgrade.json?.amountRub === 300, upgrade.json);
     check("доплата тоже приходит в VC", upgrade.json?.vcAmount === 600, upgrade.json);
 
+    console.log("— Королевский старт и розыгрыш пропуска —");
+    const korona = await register("Korona");
+    const royalInvoice = await api("/api/payments/create", {
+      method: "POST",
+      cookie: korona.session,
+      body: { product: "pass:royal", amountRub: 10, provider: "manual", method: "СБП", contact: "@korona" },
+    });
+    check("королевский старт стоит 500 ₽", royalInvoice.json?.amountRub === 500, royalInvoice.json);
+    check("и VC не приносит — его цена в уровнях", royalInvoice.json?.vcAmount === 0, royalInvoice.json);
+    const royalPaid = await api("/api/panel/payment", {
+      method: "POST",
+      cookie: steve.session,
+      body: { paymentId: royalInvoice.json?.paymentId, action: "approve", note: "перевод найден" },
+    });
+    check("оплата старта подтверждена", royalPaid.json?.status === "paid", royalPaid.json);
+    const royalState = await api("/api/pass", { cookie: korona.session });
+    check("старт даёт ровно 50 уровней", royalState.json?.level === 50, royalState.json?.level);
+    check("отметка о покупке стоит", royalState.json?.royal?.bought === true, royalState.json?.royal);
+    const koronaMe = await api("/api/me", { cookie: korona.session });
+    check("баланс VC не тронут", koronaMe.json?.balanceVc === 0, koronaMe.json?.balanceVc);
+    const royalAgain = await api("/api/payments/create", {
+      method: "POST",
+      cookie: korona.session,
+      body: { product: "pass:royal", provider: "manual", method: "СБП", contact: "@korona" },
+    });
+    check("второй королевский старт не продаётся", royalAgain.status === 400, royalAgain.json);
+
+    const goldGiveaway = await api("/api/panel/giveaway", {
+      method: "POST",
+      cookie: steve.session,
+      body: { action: "create", title: "Золотой пропуск", prize: "Золотой зимний пропуск", requiredHours: 0, passTier: 3 },
+    });
+    check("розыгрыш с пропуском создаётся", goldGiveaway.json?.ok === true, goldGiveaway.json);
+    await api("/api/giveaways", { method: "POST", cookie: korona.session, body: { giveawayId: goldGiveaway.json?.giveawayId } });
+    const goldDraw = await api("/api/panel/giveaway", {
+      method: "POST",
+      cookie: steve.session,
+      body: { action: "draw", giveawayId: goldGiveaway.json?.giveawayId },
+    });
+    check("победитель определён", goldDraw.json?.winner === "Korona", goldDraw.json);
+    const koronaPass = await api("/api/pass", { cookie: korona.session });
+    check("победитель сразу получил золотой пропуск", koronaPass.json?.premiumTier === 3, koronaPass.json?.premiumTier);
+
     const passStopped = await api("/api/panel/pass", { method: "POST", cookie: steve.session, body: { mode: "stop" } });
     check("пропуск останавливается", passStopped.json?.enabled === false, passStopped.json);
     const noChallenges = await api("/api/mc/quests?login=Snegovik", { serverToken: TOKEN });

@@ -1,6 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { db } from "./db";
 import { audit } from "./audit";
+import { grantTier } from "./pass";
 
 export class GiveawayError extends Error {}
 
@@ -33,6 +34,7 @@ export async function createGiveaway(params: {
   description: string;
   requiredHours: number;
   endsAt: Date | null;
+  passTier?: number | null;
 }) {
   const title = params.title.trim().slice(0, 120);
   const prize = params.prize.trim().slice(0, 200);
@@ -54,6 +56,7 @@ export async function createGiveaway(params: {
       description: params.description.trim().slice(0, 1000) || null,
       requiredHours: hours,
       endsAt: params.endsAt,
+      passTier: params.passTier && params.passTier >= 1 && params.passTier <= 3 ? params.passTier : null,
       createdById: params.adminId,
     },
   });
@@ -144,6 +147,9 @@ export async function drawGiveaway(params: { giveawayId: string; adminId: string
     },
     include: { winner: { select: { login: true } } },
   });
+  // Ступень пропуска победитель получает сразу: приз выдаёт сайт, а не
+  // администратор руками через неделю после розыгрыша.
+  if (giveaway.passTier) await grantTier(winner.userId, giveaway.passTier, `giveaway:${giveaway.id}`);
   await audit({
     actorId: params.adminId,
     action: "admin.giveaway.draw",

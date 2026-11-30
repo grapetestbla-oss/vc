@@ -475,6 +475,8 @@ export type PassState = {
   premiumTier: number;
   /** До какого уровня открыта платная ветка. */
   premiumCap: number;
+  /** Королевский старт: цена в рублях и куплен ли. */
+  royal: { priceRub: number; levels: number; bought: boolean };
   /** Ступени с ценой доплаты от текущей; у купленных цены нет. */
   tiers: { tier: number; title: string; cap: number; owned: boolean; priceVc: number | null }[];
   /** Сколько наград можно забрать прямо сейчас. */
@@ -590,6 +592,7 @@ export async function passState(userId: string | null, now = Date.now()): Promis
     premium: premiumTier > 0,
     premiumTier,
     premiumCap,
+    royal: { priceRub: royalPriceRub(), levels: ROYAL_LEVELS, bought: progress?.royalStart ?? false },
     tiers: PASS_TIERS.map((entry) => ({
       tier: entry.tier,
       title: entry.title,
@@ -856,4 +859,68 @@ export async function buyLevels(userId: string, count: number): Promise<PassStat
 
   await audit({ actorId: userId, action: "pass.levels", meta: { count, priceVc: prices.levelVc * count } });
   return passState(userId);
+}
+
+// ─────────────────────────── выдача без оплаты ────────────────────────────
+
+/**
+ * Ступень в подарок — приз розыгрыша. Ниже уже купленной не опускает: если у
+ * победителя золото, серебряный приз ничего не меняет.
+ */
+export async function grantTier(userId: string, tier: number, source: string): Promise<number> {
+  if (!PASS_TIERS.some((entry) => entry.tier === tier)) throw new PassError("Нет такой ступени");
+  const progress = await db.passProgress.upsert({
+    where: { userId_seasonKey: { userId, seasonKey: PASS_SEASON } },
+    update: {},
+    create: { userId, seasonKey: PASS_SEASON },
+  });
+  if (progress.premiumTier >= tier) return progress.premiumTier;
+  await db.passProgress.update({
+    where: { id: progress.id },
+    data: { premiumTier: tier, premiumAt: new Date() },
+  });
+  await audit({ actorId: null, action: "pass.tier.gift", targetUserId: userId, meta: { tier, source } });
+  return tier;
+}
+
+/** Королевский старт: +50 уровней разом, один раз за сезон, за рубли. */
+export const ROYAL_LEVELS = 50;
+
+export function royalPriceRub(): number {
+  return envInt("PASS_ROYAL_RUB", 500);
+}
+
+/** Можно ли ещё купить старт: не куплен и сезон не кончился. */
+export async function royalAvailable(userId: string): Promise<{ ok: boolean; reason?: string }> {
+  const window = await getPassWindow();
+  if (Date.now() >= window.endsAt) return { ok: false, reason: "Сезон уже закончился" };
+  const progress = await db.passProgress.findUnique({
+    where: { userId_seasonKey: { userId, seasonKey: PASS_SEASON } },
+    select: { royalStart: true },
+  });
+  if (progress?.royalStart) return { ok: false, reason: "Королевский старт уже куплен — он продаётся один раз" };
+  return { ok: true };
+}
+
+/**
+ * Выдача старта после оплаты. Отметка ставится условным обновлением: касса
+ * может прислать уведомление дважды, а уровни должны прийти один раз.
+ */
+export async function grantRoyalStart(userId: string, source: string): Promise<boolean> {
+  const granted = await db.$transaction(async (tx) => {
+    const progress = await tx.passProgress.upsert({
+      where: { userId_seasonKey: { userId, seasonKey: PASS_SEASON } },
+      update: {},
+      create: { userId, seasonKey: PASS_SEASON },
+    });
+    const claimed = await tx.passProgress.updateMany({
+      where: { id: progress.id, royalStart: false },
+      data: { royalStart: true, xp: { increment: ROYAL_LEVELS * XP_PER_LEVEL } },
+    });
+    if (claimed.count === 0) return false;
+    await tx.passProgress.updateMany({ where: { id: progress.id, xp: { gt: MAX_XP } }, data: { xp: MAX_XP } });
+    return true;
+  });
+  if (granted) await audit({ actorId: null, action: "pass.royal", targetUserId: userId, meta: { source } });
+  return granted;
 }

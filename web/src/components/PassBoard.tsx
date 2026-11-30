@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { PassLevelView, PassRewardView, PassState } from "@/lib/pass";
 import RewardIcon, { iconFor } from "./RewardIcon";
+import PrivilegeBuy from "./PrivilegeBuy";
 
 const RARITY: Record<string, string> = {
   common: "#a9b4c4",
@@ -220,6 +221,30 @@ export default function PassBoard({ initial, signedIn }: { initial: PassState; s
           </p>
         )}
       </section>
+
+      {signedIn && !state.royal.bought && Date.now() < state.window.endsAt && (
+        <section className="panel pass-royal flex flex-wrap items-center gap-5 p-6">
+          <RewardIcon name="hat" size={64} />
+          <div className="min-w-0 flex-1 space-y-1">
+            <p className="eyebrow">Один раз за сезон</p>
+            <h2 className="text-2xl font-semibold">Королевский старт</h2>
+            <p className="muted text-sm">
+              Сразу +{state.royal.levels} уровней пропуска: бесплатные награды этих уровней — ваши, а с
+              бронзой или золотом — и платные. Дальше качаетесь, как все.
+            </p>
+          </div>
+          <div className="w-full sm:w-64">
+            <PrivilegeBuy
+              privilege="ROYAL"
+              product="pass:royal"
+              next="/pass"
+              priceRub={state.royal.priceRub}
+              label="+50 уровней"
+              signedIn={signedIn}
+            />
+          </div>
+        </section>
+      )}
 
       {signedIn && seasonOn && (
         <section className="space-y-4">

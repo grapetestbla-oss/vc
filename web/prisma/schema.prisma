@@ -387,6 +387,9 @@ model Giveaway {
   description   String?
   /// Сколько часов надо наиграть, чтобы участвовать.
   requiredHours Int     @default(15)
+  /// Приз-ступень зимнего пропуска (1 бронза, 2 серебро, 3 золото): выдаётся
+  /// победителю сам при розыгрыше. Пусто — приз выдают руками, как раньше.
+  passTier      Int?
   /// active — идёт, finished — победитель определён, cancelled — отменён
   status        String  @default("active")
 
@@ -1133,6 +1136,8 @@ model PassProgress {
   /// 3 — золото (до 250).
   premiumTier Int     @default(0)
   premiumAt   DateTime?
+  /// Куплен ли «Королевский старт» (+50 уровней). Продаётся один раз.
+  royalStart  Boolean @default(false)
 
   updatedAt DateTime @updatedAt
 

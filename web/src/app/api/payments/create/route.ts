@@ -5,7 +5,9 @@ import { audit, clientIp } from "@/lib/audit";
 import { paymentUrl } from "@/lib/freekassa";
 import { createTransaction } from "@/lib/platega";
 import { PrivilegeError, productPrivilege, upgradePriceRub } from "@/lib/privileges";
+import { royalAvailable, royalPriceRub } from "@/lib/pass";
 import {
+  ROYAL_PRODUCT,
   activeProviders,
   bonusPercentOf,
   getPaymentConfig,
@@ -37,8 +39,15 @@ export async function POST(request: Request) {
   let product: string | null = null;
   let amountRub = Math.floor(Number(body.amountRub ?? 0));
   const privilege = productPrivilege(body.product);
-  if (body.product && !privilege) {
+  const royal = body.product === ROYAL_PRODUCT;
+  if (body.product && !privilege && !royal) {
     return Response.json({ error: "Нет такого товара" }, { status: 400 });
+  }
+  if (royal) {
+    const available = await royalAvailable(user.id);
+    if (!available.ok) return Response.json({ error: available.reason }, { status: 400 });
+    amountRub = royalPriceRub();
+    product = ROYAL_PRODUCT;
   }
   if (privilege) {
     try {
@@ -50,7 +59,7 @@ export async function POST(request: Request) {
     product = `privilege:${privilege}`;
   }
 
-  if (!privilege && (!Number.isFinite(amountRub) || amountRub < CONFIG.minTopUpRub || amountRub > CONFIG.maxTopUpRub)) {
+  if (!privilege && !royal && (!Number.isFinite(amountRub) || amountRub < CONFIG.minTopUpRub || amountRub > CONFIG.maxTopUpRub)) {
     return Response.json(
       { error: `Сумма от ${CONFIG.minTopUpRub} до ${CONFIG.maxTopUpRub} ₽` },
       { status: 400 },
@@ -91,7 +100,8 @@ export async function POST(request: Request) {
     }
   }
 
-  const { vc, bonus } = vcForRub(amountRub, bonusPercentOf(config, provider));
+  // Королевский старт VC не приносит — за рубли игрок получает уровни.
+  const { vc, bonus } = royal ? { vc: 0, bonus: 0 } : vcForRub(amountRub, bonusPercentOf(config, provider));
   const payment = await db.payment.create({
     data: {
       userId: user.id,
@@ -116,9 +126,11 @@ export async function POST(request: Request) {
       const transaction = await createTransaction(config.platega, {
         orderId: payment.id,
         amountRub,
-        description: privilege
-          ? `Привилегия ${privilege} и VanillaCoins, ${user.login}`
-          : `Пополнение VanillaCoins, ${user.login}`,
+        description: royal
+          ? `Королевский старт зимнего пропуска, ${user.login}`
+          : privilege
+            ? `Привилегия ${privilege} и VanillaCoins, ${user.login}`
+            : `Пополнение VanillaCoins, ${user.login}`,
         returnUrl: `${origin}/topup?paid=1`,
         failedUrl: `${origin}/topup?failed=1`,
       });

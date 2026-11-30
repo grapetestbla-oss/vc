@@ -12,7 +12,13 @@ export default function PrivilegeBuy({
   priceRub,
   label,
   signedIn,
+  product,
+  next = "/donate",
 }: {
+  /** Товар целиком, если это не привилегия: «pass:royal». */
+  product?: string;
+  /** Куда вернуть после входа. */
+  next?: string;
   privilege: string;
   priceRub: number;
   label: string;
@@ -23,7 +29,7 @@ export default function PrivilegeBuy({
 
   async function buy() {
     if (!signedIn) {
-      window.location.href = "/login?next=/donate";
+      window.location.href = `/login?next=${encodeURIComponent(next)}`;
       return;
     }
     setBusy(true);
@@ -31,7 +37,7 @@ export default function PrivilegeBuy({
     const response = await fetch("/api/payments/create", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ product: `privilege:${privilege}` }),
+      body: JSON.stringify({ product: product ?? `privilege:${privilege}` }),
     });
     const data = (await response.json().catch(() => ({}))) as { payUrl?: string; error?: string };
     setBusy(false);

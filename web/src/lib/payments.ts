@@ -2,6 +2,7 @@ import { db } from "./db";
 import { audit } from "./audit";
 import { CONFIG } from "./config";
 import { grantPrivilege, productPrivilege } from "./privileges";
+import { grantRoyalStart } from "./pass";
 import { applyTransaction } from "./economy";
 import { payPartnerShare } from "./partnershare";
 
@@ -309,7 +310,9 @@ export async function creditPayment(params: {
   });
   if (claimed.count === 0) return { credited: false };
 
-  const balance = await applyTransaction({
+  // Покупка без VC (королевский старт) проводки по балансу не делает: нулевая
+  // строка в истории операций только путала бы игрока.
+  const balance = payment.vcAmount === 0 ? null : await applyTransaction({
     userId: payment.userId,
     type: "TOPUP",
     amount: payment.vcAmount,
@@ -354,4 +357,8 @@ export async function creditPayment(params: {
 export async function fulfilProduct(payment: { id: string; userId: string; product: string | null }) {
   const privilege = productPrivilege(payment.product);
   if (privilege) await grantPrivilege(payment.userId, privilege, `payment:${payment.id}`);
+  if (payment.product === ROYAL_PRODUCT) await grantRoyalStart(payment.userId, `payment:${payment.id}`);
 }
+
+/** Королевский старт продаётся за рубли и VC не приносит: его цена — уровни. */
+export const ROYAL_PRODUCT = "pass:royal";
