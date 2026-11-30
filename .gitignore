@@ -19,3 +19,6 @@ web/update-autumn.mp4
 
 # Локальный стенд: своя база, свой токен, своя сборка — всё машинное.
 web/.local-stand/
+
+# Сборка плагина для выкатки через панель — см. deploy/artifacts/README.md.
+!deploy/artifacts/*.jar
