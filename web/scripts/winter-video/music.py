@@ -1,13 +1,15 @@
 """
-Музыка к ролику зимнего обновления: своя, синтезированная кодом, поэтому без
-вопросов об авторских правах.
+Музыка к ролику зимнего обновления: «Jingle Bells» в своей аранжировке.
 
     python3 music.py out.wav [секунд]
 
-Зимний чиптюн на 112 ударов в минуту: колокольчиковое арпеджио по кругу
-Am–F–C–G, мягкий бас, бочка с хэтом и бубенцы на восьмых. Первые четыре такта —
-тихое вступление без ударных, под заставку; потом вступает ритм. В конце —
-затухание, чтобы ролик не обрывался на полуслове.
+Мелодия Джеймса Пьерпонта (1857) давно в общественном достоянии, а запись
+делаем сами, синтезом: чужие записи — даже бесплатные на вид — TikTok и
+YouTube глушат по правообладателю, а свою никто не тронет.
+
+Два такта вступления на одних бубенцах под заставку, дальше припев два раза:
+колокольчиковая мелодия, бас по аккордам, арпеджио, бочка с хэтом и бубенцы на
+восьмых — без них «Jingle Bells» не звучит. В конце — затухание.
 """
 import sys
 import wave
@@ -15,7 +17,7 @@ import wave
 import numpy as np
 
 RATE = 44100
-BPM = 112
+BPM = 160
 BEAT = 60 / BPM
 
 
@@ -93,71 +95,81 @@ def place(track: np.ndarray, sound: np.ndarray, at: float) -> None:
 
 def main() -> None:
     out = sys.argv[1] if len(sys.argv) > 1 else "music.wav"
-    seconds = float(sys.argv[2]) if len(sys.argv) > 2 else 50.0
+    seconds = float(sys.argv[2]) if len(sys.argv) > 2 else 52.0
     total = int(seconds * RATE)
     left = np.zeros(total)
     right = np.zeros(total)
 
-    # Круг аккордов на такт: Am – F – C – G.
-    chords = [
-        ["A3", "C4", "E4", "A4"],
-        ["F3", "A3", "C4", "F4"],
-        ["C4", "E4", "G4", "C5"],
-        ["G3", "B3", "D4", "G4"],
-    ]
-    basses = ["A2", "F2", "C3", "G2"]
-    # Мелодия сверху: по ноте на долю, со своим рисунком на каждый аккорд.
-    melody = [
-        ["E5", "C5", "A4", "C5"],
-        ["F5", "C5", "A4", "C5"],
-        ["G5", "E5", "C5", "E5"],
-        ["D5", "B4", "G4", "B4"],
-    ]
+    # Припев «Jingle Bells» в до мажоре: нота и длительность в долях.
+    line_a = [("E5", 1), ("E5", 1), ("E5", 2), ("E5", 1), ("E5", 1), ("E5", 2),
+              ("E5", 1), ("G5", 1), ("C5", 1.5), ("D5", 0.5), ("E5", 4)]
+    line_b = [("F5", 1), ("F5", 1), ("F5", 1.5), ("F5", 0.5), ("F5", 1), ("E5", 1), ("E5", 1),
+              ("E5", 0.5), ("E5", 0.5), ("E5", 1), ("D5", 1), ("D5", 1), ("E5", 1), ("D5", 2), ("G5", 2)]
+    line_d = [("F5", 1), ("F5", 1), ("F5", 1.5), ("F5", 0.5), ("F5", 1), ("E5", 1), ("E5", 1),
+              ("E5", 0.5), ("E5", 0.5), ("G5", 1), ("G5", 1), ("F5", 1), ("D5", 1), ("C5", 4)]
+    chorus = line_a + line_b + line_a + line_d
+    # Аккорд на такт, шестнадцать тактов припева.
+    harmony = ["C", "C", "C", "C", "F", "C", "D", "G", "C", "C", "C", "C", "F", "C", "G", "C"]
+    chords = {
+        "C": (["C4", "E4", "G4", "C5"], "C3"),
+        "F": (["F3", "A3", "C4", "F4"], "F2"),
+        "G": (["G3", "B3", "D4", "G4"], "G2"),
+        "D": (["D4", "F#4", "A4", "D5"], "D3"),
+    }
 
+    intro_bars = 2
     bar = 4 * BEAT
-    bars = int(seconds / bar) + 1
-    for b in range(bars):
-        start = b * bar
-        idx = b % 4
-        intro = b < 4
-        # Арпеджио восьмыми — колокольчики, разведённые по каналам.
+
+    # Вступление: только бубенцы и тихий колокольчик на аккорде до мажор.
+    for b in range(intro_bars):
         for step in range(8):
-            freq = note(chords[idx][step % 4]) * (2 if step >= 4 else 1)
-            sound = bell(freq, 0.6, 0.16)
-            pan = 0.35 + 0.3 * (step % 2)
-            place(left, sound * (1 - pan), start + step * BEAT / 2)
-            place(right, sound * pan, start + step * BEAT / 2)
-        # Бас на каждую долю.
-        for beat in range(4):
-            sound = square(note(basses[idx]), BEAT * 0.9, 0.12 if not intro else 0.07)
-            place(left, sound, start + beat * BEAT)
-            place(right, sound, start + beat * BEAT)
-        if intro:
-            continue
-        # Мелодия — с пятого такта.
-        for beat in range(4):
-            lead = square(note(melody[idx][beat]), BEAT * 0.8, 0.07)
-            chime = bell(note(melody[idx][beat]), 0.5, 0.08)
+            bells = jingle(0.3, b * 50 + step)
+            place(left, bells * 0.8, b * bar + step * BEAT / 2)
+            place(right, bells, b * bar + step * BEAT / 2)
+        place(left, bell(note("C5"), 1.2, 0.12), b * bar)
+        place(right, bell(note("G5"), 1.2, 0.12), b * bar + 2 * BEAT)
+
+    start = intro_bars * bar
+    rounds = 0
+    while start < seconds and rounds < 3:
+        # Мелодия: квадрат плюс колокольчик — звонко и читается на телефоне.
+        at = start
+        for name, beats in chorus:
+            length = beats * BEAT
+            lead = square(note(name), length * 0.92, 0.09)
+            chime = bell(note(name), min(1.2, length + 0.3), 0.12)
             for sound in (lead, chime):
-                place(left, sound * 0.55, start + beat * BEAT)
-                place(right, sound * 0.45, start + beat * BEAT)
-        # Ударные: бочка на 1 и 3, хэт на восьмых, бубенцы на слабые восьмые.
-        for beat in range(4):
-            if beat in (0, 2):
-                place(left, kick(0.55), start + beat * BEAT)
-                place(right, kick(0.55), start + beat * BEAT)
-            if beat in (1, 3):
-                snare = noise(0.18, 0.12, 0.06, b * 10 + beat)
-                place(left, snare, start + beat * BEAT)
-                place(right, snare, start + beat * BEAT)
-        for step in range(8):
-            hat = noise(0.05, 0.05, 0.012, b * 100 + step)
-            place(left, hat * 0.6, start + step * BEAT / 2)
-            place(right, hat, start + step * BEAT / 2)
-            if step % 2 == 1:
-                bells = jingle(0.25, b * 1000 + step)
-                place(left, bells * 0.8, start + step * BEAT / 2)
-                place(right, bells, start + step * BEAT / 2)
+                place(left, sound * 0.5, at)
+                place(right, sound * 0.5, at)
+            at += length
+        # Аккомпанемент: бас на долю, арпеджио восьмыми, ударные и бубенцы.
+        for index, chord_name in enumerate(harmony):
+            bar_start = start + index * bar
+            tones, bass = chords[chord_name]
+            for beat in range(4):
+                low = square(note(bass), BEAT * 0.85, 0.11)
+                place(left, low, bar_start + beat * BEAT)
+                place(right, low, bar_start + beat * BEAT)
+                if beat in (0, 2):
+                    place(left, kick(0.5), bar_start + beat * BEAT)
+                    place(right, kick(0.5), bar_start + beat * BEAT)
+                else:
+                    snare = noise(0.16, 0.1, 0.05, index * 10 + beat + rounds * 1000)
+                    place(left, snare, bar_start + beat * BEAT)
+                    place(right, snare, bar_start + beat * BEAT)
+            for step in range(8):
+                tone = bell(note(tones[step % 4]), 0.4, 0.06)
+                pan = 0.3 + 0.4 * (step % 2)
+                place(left, tone * (1 - pan), bar_start + step * BEAT / 2)
+                place(right, tone * pan, bar_start + step * BEAT / 2)
+                hat = noise(0.04, 0.04, 0.01, index * 100 + step + rounds * 5000)
+                place(left, hat * 0.6, bar_start + step * BEAT / 2)
+                place(right, hat, bar_start + step * BEAT / 2)
+                bells = jingle(0.28, index * 1000 + step + rounds * 77)
+                place(left, bells * 0.85, bar_start + step * BEAT / 2)
+                place(right, bells, bar_start + step * BEAT / 2)
+        start += len(harmony) * bar
+        rounds += 1
 
     # Затухание последних трёх секунд и нормализация громкости.
     fade = int(3 * RATE)
