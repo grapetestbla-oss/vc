@@ -12,6 +12,7 @@ import SiteHeader from "@/components/SiteHeader";
 import { getEvent } from "@/lib/quests";
 import { getPassWindow } from "@/lib/pass";
 import Snowfall from "@/components/Snowfall";
+import { snowAt } from "@/lib/snow";
 import BackdropLines from "@/components/BackdropLines";
 import LangProvider from "@/components/LangProvider";
 import { translate } from "@/lib/i18n";
@@ -57,7 +58,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 
   // Зима на сайте — с первого дня пропуска и до его конца. Ссылку на пропуск
   // показываем и раньше, с анонсом даты: к старту о нём должны уже знать.
-  const winter = pass.enabled;
+  // Снег на сайте идёт по календарю (lib/snow.ts): копится всю зиму и тает
+  // в марте. Пропуск, запущенный раньше декабря, тоже включает зиму.
+  const snow = snowAt();
+  const winter = snow.depth > 0 || pass.enabled;
   const showPass = Date.now() < pass.endsAt;
 
   const pathname = requestHeaders.get("x-pathname") ?? "/";
@@ -67,7 +71,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     !ALWAYS_OPEN.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 
   return (
-    <html lang={lang} className={`${inter.className}${winter ? " winter" : ""}`}>
+    <html
+      lang={lang}
+      className={`${inter.className}${winter ? " winter" : ""}`}
+      data-snow={snow.phase}
+      style={{ ["--snow" as string]: String(Math.max(snow.depth, pass.enabled ? 0.08 : 0).toFixed(3)) }}
+    >
       <head>
         {/* Ставим метку до первой отрисовки: без JS анимации появления
             выключаются целиком, и контент виден сразу. */}
@@ -80,7 +89,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body>
         <LangProvider lang={lang}>
         <BackdropLines />
-        {winter && <Snowfall />}
+        {winter && snow.phase !== "melting" && <Snowfall depth={Math.max(snow.depth, 0.08)} />}
+        {winter && <div className="frost" aria-hidden="true" />}
         <SiteHeader
           showGames={showGames}
           showEvent={event.enabled}

@@ -1,11 +1,14 @@
 /**
- * Снег поверх фона сайта на время зимнего сезона. Только CSS: сорок точек с
+ * Снег поверх фона сайта на время зимнего сезона. Только CSS: точки с
  * разной скоростью и сносом. Положения вычисляются из номера, а не случайно —
  * иначе сервер и браузер нарисовали бы разное, и React ругался бы на
  * расхождение разметки.
  */
-export default function Snowfall() {
-  const flakes = Array.from({ length: 40 }, (_, index) => {
+export default function Snowfall({ depth = 0.3 }: { depth?: number }) {
+  // Чем глубже зима, тем гуще снег: в начале декабря редкие снежинки, к
+  // концу февраля — метель.
+  const count = Math.round(20 + 70 * Math.min(1, Math.max(0, depth)));
+  const flakes = Array.from({ length: count }, (_, index) => {
     const seed = (index * 2654435761) % 1000;
     return {
       left: (index * 37) % 100,

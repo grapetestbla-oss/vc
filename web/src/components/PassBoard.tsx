@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { PassLevelView, PassRewardView, PassState } from "@/lib/pass";
+import RewardIcon, { iconFor } from "./RewardIcon";
 
 const RARITY: Record<string, string> = {
   common: "#a9b4c4",
@@ -15,34 +16,6 @@ const TIER_NAMES = ["", "бронза", "серебро", "золото"];
 
 function isRelic(reward: PassRewardView): boolean {
   return reward.kind === "ITEM" && reward.items.some((stack) => Boolean(stack.custom));
-}
-
-/** Значок награды: по нему шкалу читают быстрее, чем по подписям. */
-function glyph(reward: PassRewardView): string {
-  if (isRelic(reward)) return "❖";
-  switch (reward.kind) {
-    case "VC":
-      return "◆";
-    case "CASE":
-      return "▣";
-    case "CHARGES":
-      return "↻";
-    case "ITEM":
-      return "⚒";
-    case "COSMETIC":
-      switch (reward.cosmeticKind) {
-        case "PET":
-          return "🐾";
-        case "TITLE":
-          return "✦";
-        case "HAT":
-          return "♛";
-        case "NAME_COLOR":
-          return "Aa";
-        default:
-          return "❄";
-      }
-  }
 }
 
 function rewardColor(reward: PassRewardView): string {
@@ -89,7 +62,10 @@ function Cell({
       data-relic={relic}
       style={{ ["--accent" as string]: main ? rewardColor(main) : "var(--muted)" }}
     >
-      <span className="pass-cell-glyph">{main ? glyph(main) : "·"}</span>
+      <span className="pass-cell-icon">
+        {main ? <RewardIcon name={iconFor(main)} /> : "·"}
+        {rewards.length > 1 && <span className="pass-cell-more">+{rewards.length - 1}</span>}
+      </span>
       <span className="pass-cell-title">{rewards.map((reward) => reward.title).join(" + ")}</span>
       <span className="pass-cell-status">
         {claimed ? "✓ забрано" : ready ? "Забрать" : lockedBy ? `🔒 ${lockedBy}` : ""}
@@ -110,6 +86,40 @@ export default function PassBoard({ initial, signedIn }: { initial: PassState; s
 
   const progress = state.level >= state.maxLevel ? 100 : ((state.xp % state.xpPerLevel) / state.xpPerLevel) * 100;
   const seasonOn = state.window.enabled;
+
+  // Колесо мыши над шкалой крутит её вбок: вертикальная прокрутка в ленте
+  // бесполезна, а тянуть полосу внизу неудобно. Страницу отпускаем, когда
+  // лента упёрлась в край, — иначе колесо «залипало» бы на шкале.
+  useEffect(() => {
+    const element = track.current;
+    if (!element) return;
+    const onWheel = (event: WheelEvent) => {
+      if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+      const max = element.scrollWidth - element.clientWidth;
+      const next = element.scrollLeft + event.deltaY;
+      if ((event.deltaY < 0 && element.scrollLeft <= 0) || (event.deltaY > 0 && element.scrollLeft >= max)) return;
+      event.preventDefault();
+      element.scrollLeft = Math.max(0, Math.min(max, next));
+    };
+    element.addEventListener("wheel", onWheel, { passive: false });
+    return () => element.removeEventListener("wheel", onWheel);
+  }, []);
+
+  function scrollBy(direction: number) {
+    const element = track.current;
+    if (!element) return;
+    element.scrollBy({ left: direction * element.clientWidth * 0.8, behavior: "smooth" });
+  }
+
+  function scrollToLevel(level: number) {
+    const element = track.current?.querySelector<HTMLElement>(`[data-level="${Math.max(1, level)}"]`);
+    if (element && track.current) {
+      track.current.scrollTo({
+        left: element.offsetLeft - track.current.clientWidth / 2 + element.clientWidth / 2,
+        behavior: "smooth",
+      });
+    }
+  }
 
   // Шкала сразу прокручена к текущему уровню: месяц спустя первые сорок
   // пройденных уровней никому не интересны.
@@ -338,6 +348,31 @@ export default function PassBoard({ initial, signedIn }: { initial: PassState; s
             Сверху бесплатная ветка, снизу платная. ❖ — реликвии, предметы, которых нет в ванилле.
           </p>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className="btn-ghost px-3 py-1.5 text-sm" onClick={() => scrollToLevel(1)}>
+            В начало
+          </button>
+          <button type="button" className="btn-ghost px-3 py-1.5 text-sm" onClick={() => scrollToLevel(state.level)}>
+            К моему уровню
+          </button>
+          {[50, 100, 150, 200, 250].map((mark) => (
+            <button
+              key={mark}
+              type="button"
+              className="btn-ghost px-3 py-1.5 text-sm"
+              onClick={() => scrollToLevel(mark)}
+            >
+              {mark}
+            </button>
+          ))}
+        </div>
+        <div className="pass-track-wrap">
+        <button type="button" className="pass-arrow" data-side="left" aria-label="Назад" onClick={() => scrollBy(-1)}>
+          ‹
+        </button>
+        <button type="button" className="pass-arrow" data-side="right" aria-label="Вперёд" onClick={() => scrollBy(1)}>
+          ›
+        </button>
         <div ref={track} className="pass-track">
           {state.levels.map((row: PassLevelView) => {
             const reached = row.level <= state.level;
@@ -369,6 +404,7 @@ export default function PassBoard({ initial, signedIn }: { initial: PassState; s
               </div>
             );
           })}
+        </div>
         </div>
       </section>
     </div>

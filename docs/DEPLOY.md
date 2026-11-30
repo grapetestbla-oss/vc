@@ -504,9 +504,8 @@ node deploy/winter/build-datapack.mjs <папка с биомами>
 2. Остановить игровой сервер в панели `mgr.bisquit.host` и убедиться, что
    `uptime` не растёт (раздел 5).
 3. Старый мир **не удалять, а отложить**: в файловом менеджере панели
-   переименовать `world`, `world_nether`, `world_the_end` в `world_old_2026-11`,
-   `world_nether_old_2026-11`, `world_the_end_old_2026-11`. Мир деморгана
-   (`demorgan`) не трогать — он служебный.
+   переименовать `world` в `world_old_2026-11`. На Paper 26.2 все измерения,
+   включая деморган, лежат внутри `world`; деморган плагин создаст заново сам.
 4. Удалить `plugins/VanillaCore/xray-traps.yml` — это координаты ловушек старой
    карты. Новые ловушки плагин расставит сам.
 5. Создать папку `world/datapacks/winter` и залить в неё содержимое
@@ -532,6 +531,33 @@ cd /opt/vanillacoins/deploy && docker compose --env-file .env --profile tools ru
 
 Старый мир держите хотя бы месяц: из него можно достать постройку для витрины
 или вернуть что-то по обращению.
+
+## 8. Игровой сервер через API панели
+
+Всё из разделов 5 и 7 можно сделать без файлового менеджера — клиентским API
+панели `mgr.bisquit.host` (Calagopus, совместим с Pterodactyl). Ключ —
+Account → API Credentials. Сервер: `56ed7a03-3e65-4075-a760-b5434955a317`.
+
+| Что | Запрос |
+|---|---|
+| Состояние, `uptime` | `GET /api/client/servers/{id}/resources` |
+| Стоп / старт | `POST .../power` `{"signal":"stop"}` / `{"signal":"start"}` |
+| Команда в консоль | `POST .../command` `{"command":"say ..."}` |
+| Список файлов | `GET .../files/list?directory=/plugins` |
+| Прочитать / записать текст | `GET .../files/contents?file=...`, `POST .../files/write?file=...` (тело — текст) |
+| Переименовать | `PUT .../files/rename` `{"root":"/","files":[{"from":"world","to":"world_old"}]}` |
+| Удалить | `POST .../files/delete` `{"root":"/","files":["..."]}` |
+| Скачать файл по ссылке | `POST .../files/pull` `{"directory":"/plugins","url":"https://..."}` |
+
+Загрузка файла напрямую идёт на узел панели по порту 8080. Если оттуда, где
+вы работаете, наружу открыт только 443 (облачные сессии), файл кладут по
+публичной ссылке и забирают `files/pull`: для этого сборки лежат в
+`deploy/artifacts/` (см. README там же).
+
+Устройство мира на Paper 26.2: все измерения, включая деморган, лежат внутри
+одной папки `world` (`world/dimensions/minecraft/...`). Для вайпа достаточно
+отложить `world`; деморган плагин создаёт заново сам (`jail.auto-create`).
+Датапак можно класть архивом: `world/datapacks/winter.zip`.
 
 ## Чего делать нельзя
 
