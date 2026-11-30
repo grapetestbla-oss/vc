@@ -519,19 +519,19 @@ html.winter {
   --snow-cap: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 20' preserveAspectRatio='none'%3E%3Cpath d='M0 20 V9 Q6 3 13 7 T27 6 T41 8 T55 4 T70 7 T84 5 T98 8 T112 4 T120 7 V20 Z' fill='%23f4f9ff'/%3E%3C/svg%3E");
 }
 
-html.winter .panel,
-html.winter .btn,
-html.winter .btn-ghost {
+html.winter .panel {
   position: relative;
 }
 
-html.winter .panel::before,
-html.winter .btn::before {
+/* Шапка лежит ровно на верхней кромке, целиком снаружи: у карточек с
+   обрезкой содержимого (кейсы, новости) часть внутри превращалась бы в белую
+   полоску. Кнопки без снега по той же причине — у них обрезка ради блика. */
+html.winter .panel::before {
   content: "";
   position: absolute;
   left: 6px;
   right: 6px;
-  top: calc(var(--snow) * -13px + 1px);
+  top: calc(var(--snow) * -16px);
   height: calc(var(--snow) * 16px);
   background: var(--snow-cap) center / 100% 100% no-repeat;
   border-radius: 10px 10px 2px 2px;
@@ -539,13 +539,6 @@ html.winter .btn::before {
   pointer-events: none;
   z-index: 2;
   transition: height 1s var(--ease);
-}
-
-html.winter .btn::before {
-  left: 4px;
-  right: 4px;
-  top: calc(var(--snow) * -7px + 1px);
-  height: calc(var(--snow) * 9px);
 }
 
 /* Вал снега над подвалом растёт сильнее всего: к концу зимы — почти сотня пикселей. */
