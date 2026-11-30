@@ -2,6 +2,7 @@
  * Ролик-анонс зимнего обновления: сцены из scene.html, музыка из music.py.
  *
  *   node scripts/winter-video/render.mjs [куда.mp4]
+ *   VERTICAL=1 node scripts/winter-video/render.mjs [куда.mp4]   — 1080×1920
  *
  * Браузер снимает страницу кадр за кадром: время задаём сами через render(t),
  * поэтому ролик выходит ровным при любой скорости машины, а не дёрганым, как
@@ -21,6 +22,9 @@ const { chromium } = require("playwright");
 const HERE = import.meta.dirname;
 const OUT = process.argv[2] ?? path.join(HERE, "winter-announce.mp4");
 const FPS = 30;
+/** VERTICAL=1 — вертикальный 1080×1920 для TikTok и Reels из тех же сцен. */
+const VERTICAL = Boolean(process.env.VERTICAL);
+const SIZE = VERTICAL ? { width: 1080, height: 1920 } : { width: 1920, height: 1080 };
 const DURATION = 52;
 const TMP = fs.mkdtempSync(path.join(process.env.TMPDIR ?? "/tmp", "vc-winter-"));
 
@@ -52,8 +56,8 @@ async function main() {
   execFileSync("python3", [path.join(HERE, "music.py"), music, String(DURATION)], { stdio: "inherit" });
 
   const browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
-  await page.goto("file://" + path.join(HERE, "scene.html"));
+  const page = await browser.newPage({ viewport: SIZE, deviceScaleFactor: 1 });
+  await page.goto("file://" + path.join(HERE, "scene.html") + (VERTICAL ? "?vertical" : ""));
   await page.evaluate((map) => {
     window.ICONS = map;
     window.placeIcons();

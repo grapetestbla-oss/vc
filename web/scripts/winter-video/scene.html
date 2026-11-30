@@ -42,6 +42,7 @@
   .lead { margin-top: 28px; font-size: 40px; line-height: 1.35; color: #c9d7ea; max-width: 1400px; }
   .row { display: flex; gap: 46px; margin-top: 56px; align-items: flex-end; justify-content: center; }
   .card { width: 300px; padding: 34px 20px 28px; border-radius: 28px; border: 2px solid rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.05); display: flex; flex-direction: column; align-items: center; gap: 18px; }
+  .card.wide { width: 420px; }
   .card b { font-size: 34px; }
   .card span { font-size: 26px; color: #a9b8cc; }
   .icon svg { display: block; filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.6)); }
@@ -58,6 +59,27 @@
   .ally { background: rgba(159, 227, 255, 0.15); color: #9fe3ff; border: 2px solid rgba(159, 227, 255, 0.55); }
   .rank { font-family: "Russo", sans-serif; font-size: 72px; padding: 0 30px; }
   .ip { font-family: "Russo", sans-serif; font-size: 70px; margin-top: 40px; padding: 22px 48px; border-radius: 26px; background: rgba(159, 227, 255, 0.12); border: 2px solid rgba(159, 227, 255, 0.5); }
+  /* Вертикальный кадр для TikTok и Reels: те же сцены, но карточки переносятся
+     в несколько рядов, а крупный текст ужимается, чтобы влезть в 1080 по ширине. */
+  html.vertical, html.vertical body { width: 1080px; height: 1920px; }
+  html.vertical h1 { font-size: 118px; }
+  html.vertical h2 { font-size: 84px; }
+  html.vertical .lead { font-size: 38px; max-width: 960px; }
+  html.vertical .eyebrow { font-size: 28px; letter-spacing: 0.22em; padding: 0 40px; }
+  html.vertical .row { flex-wrap: wrap; gap: 30px; max-width: 1020px; align-items: stretch; }
+  html.vertical .card { width: 300px; }
+  html.vertical .card.wide { width: 470px; }
+  html.vertical .tier { width: 300px; font-size: 44px; padding: 34px 16px; }
+  html.vertical .big { font-size: 230px; }
+  html.vertical .shot { width: 1000px; height: 625px; }
+  html.vertical .ip { font-size: 46px; padding: 22px 32px; }
+  html.vertical .rank { font-size: 80px; padding: 10px 0; width: 100%; }
+  html.vertical .tag { display: block; margin: 18px auto; width: fit-content; }
+  /* Ручные переносы рассчитаны на широкий кадр — на узком текст переносится сам. */
+  html.vertical .lead br { display: none; }
+  html.vertical #logo { width: 220px; height: 220px; }
+  html.vertical #aurora { top: 4%; height: 520px; }
+
   #flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
   #logo { width: 170px; height: 170px; border-radius: 34px; margin-bottom: 34px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6); }
 </style>
@@ -115,9 +137,9 @@
 <section class="scene" data-start="21" data-end="26.2">
   <p class="eyebrow" data-in="0.2">Финал на 250 уровне</p>
   <div class="row" style="margin-top:40px">
-    <div class="card" data-in="0.5" style="width:420px"><i class="icon" data-icon="heart" data-size="200"></i><b>Сердце зимы</b><span>бур 3×3 с автоплавкой</span></div>
-    <div class="card" data-in="1.0" style="width:420px;border-color:rgba(245,196,81,.6)"><i class="icon" data-icon="wings" data-size="200"></i><b class="gold">Вечные крылья</b><span>элитры, которые не ломаются</span></div>
-    <div class="card" data-in="1.5" style="width:420px;border-color:rgba(245,196,81,.6)"><i class="icon" data-icon="ice_totem" data-size="200"></i><b class="gold">Тотем стужи</b><span>спасает и не тратится</span></div>
+    <div class="card wide" data-in="0.5"><i class="icon" data-icon="heart" data-size="200"></i><b>Сердце зимы</b><span>бур 3×3 с автоплавкой</span></div>
+    <div class="card wide" data-in="1.0" style="border-color:rgba(245,196,81,.6)"><i class="icon" data-icon="wings" data-size="200"></i><b class="gold">Вечные крылья</b><span>элитры, которые не ломаются</span></div>
+    <div class="card wide" data-in="1.5" style="border-color:rgba(245,196,81,.6)"><i class="icon" data-icon="ice_totem" data-size="200"></i><b class="gold">Тотем стужи</b><span>спасает и не тратится</span></div>
   </div>
 </section>
 
@@ -180,6 +202,10 @@
     }
   }
 
+  if (location.search.includes("vertical")) document.documentElement.classList.add("vertical");
+  const W = document.documentElement.classList.contains("vertical") ? 1080 : 1920;
+  const H = document.documentElement.classList.contains("vertical") ? 1920 : 1080;
+
   // Снежинки: положения из номера, а не из случайности — кадр повторяем.
   const flakes = [];
   for (let i = 0; i < 170; i++) {
@@ -190,7 +216,7 @@
     el.style.width = el.style.height = size + "px";
     el.style.opacity = 0.35 + (seed % 6) / 10;
     document.getElementById("snow").appendChild(el);
-    flakes.push({ el, x: (i * 137.5) % 1920, speed: 60 + (seed % 90), sway: 20 + (seed % 40), phase: seed / 160, size });
+    flakes.push({ el, x: (i * 137.5) % W, speed: 60 + (seed % 90), sway: 20 + (seed % 40), phase: seed / 160, size });
   }
 
   const ease = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
@@ -198,7 +224,7 @@
 
   window.render = function (t) {
     for (const flake of flakes) {
-      const y = ((t * flake.speed + flake.phase * 1080) % 1180) - 50;
+      const y = ((t * flake.speed + flake.phase * H) % (H + 100)) - 50;
       const x = flake.x + Math.sin(t * 0.8 + flake.phase * 6) * flake.sway;
       flake.el.style.transform = `translate(${x}px, ${y}px)`;
     }
