@@ -4,10 +4,12 @@
 #   bash /opt/vanillacoins/deploy/update.sh
 #
 # Ветку можно задать переменной: BRANCH=main bash update.sh
+# Без переменной остаёмся на той ветке, что уже выкачана: раньше по умолчанию
+# стояла старая ветка, и запуск без BRANCH откатывал боевой сайт на месяц назад.
 set -euo pipefail
 
 APP_DIR="${APP_DIR:-/opt/vanillacoins}"
-BRANCH="${BRANCH:-claude/minecraft-server-demorgan-16y10o}"
+BRANCH="${BRANCH:-$(git -C "$APP_DIR" rev-parse --abbrev-ref HEAD)}"
 COMPOSE="docker compose"
 docker compose version >/dev/null 2>&1 || COMPOSE="docker-compose"
 
