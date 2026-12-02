@@ -90,6 +90,9 @@ services:
       VOTE_STREAK_CAP: ${VOTE_STREAK_CAP:-30}
       VOTE_MAX_AGE_HOURS: ${VOTE_MAX_AGE_HOURS:-48}
       NODE_ENV: production
+      # Слушать все адреса, а не имя контейнера из HOSTNAME: с одной сетью это
+      # работало случайно, со второй сетью сайт перестал бы отвечать (так было на стенде).
+      HOSTNAME: 0.0.0.0
     depends_on:
       postgres:
         condition: service_healthy

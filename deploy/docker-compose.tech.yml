@@ -49,6 +49,10 @@ services:
       TELEGRAM_CHANNEL_URL: ${TELEGRAM_CHANNEL_URL:-https://t.me/vanillacraftx}
       BOOTSTRAP_ADMIN_LOGIN: ${BOOTSTRAP_ADMIN_LOGIN:-}
       NODE_ENV: production
+      # Слушать все адреса. Без этого Next.js берёт адрес из HOSTNAME, а Docker
+      # кладёт туда имя контейнера: у стенда две сети, имя указывает во вторую,
+      # а проброшенный порт 3001 ведёт в первую — и Caddy получал 502.
+      HOSTNAME: 0.0.0.0
     ports:
       - "127.0.0.1:3001:3000"
     networks:
