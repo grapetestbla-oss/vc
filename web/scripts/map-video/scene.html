@@ -1,0 +1,287 @@
+<!doctype html>
+<!--
+  Вертикальный ролик-анонс карты провинций для TikTok. Как и зимний: кадр
+  рисует функция render(t), время задаёт рендер, поэтому ролик одинаков при
+  любом прогоне. Карта — тот же язык, что на /map: клетки-провинции цветом
+  государства, толстая граница там, где сосед чужой.
+-->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: "Russo"; src: url("../../public/fonts/russo-one-cyrillic.woff2") format("woff2"); unicode-range: U+0400-045F; }
+  @font-face { font-family: "Russo"; src: url("../../public/fonts/russo-one-latin.woff2") format("woff2"); }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1080px; height: 1920px; overflow: hidden; background: #05070c; }
+  body { font-family: "DejaVu Sans", sans-serif; color: #eef4ff; }
+  #bg { position: absolute; inset: 0; background: radial-gradient(70% 40% at 50% 45%, rgba(80, 120, 200, 0.18), transparent 70%), linear-gradient(#070b16, #05070c 60%); }
+  canvas { position: absolute; left: 0; top: 0; }
+  #flash { position: absolute; inset: 0; background: #fff3d6; opacity: 0; }
+  .cap { position: absolute; left: 50px; right: 50px; text-align: center; opacity: 0; }
+  .top { top: 150px; }
+  .bottom { top: 1500px; }
+  h1 { font-family: "Russo", sans-serif; font-weight: 400; font-size: 112px; line-height: 1.04; text-shadow: 0 8px 0 rgba(0, 0, 0, 0.55), 0 0 40px rgba(0, 0, 0, 0.6); }
+  h2 { font-family: "Russo", sans-serif; font-weight: 400; font-size: 84px; line-height: 1.06; text-shadow: 0 6px 0 rgba(0, 0, 0, 0.55); }
+  .lead { margin-top: 22px; font-size: 46px; line-height: 1.3; color: #c9d7ea; }
+  .gold { color: #ffd257; }
+  .red { color: #ff6a5c; }
+  .chips { display: flex; flex-wrap: wrap; gap: 18px; justify-content: center; margin-top: 30px; }
+  .chip { padding: 14px 28px; border-radius: 999px; font-size: 40px; background: rgba(255, 255, 255, 0.08); border: 2px solid rgba(255, 255, 255, 0.2); }
+  #regimes { position: absolute; left: 70px; right: 70px; top: 560px; display: grid; grid-template-columns: 1fr 1fr; gap: 30px; opacity: 0; }
+  .reg { padding: 40px 30px; border-radius: 34px; background: rgba(10, 14, 24, 0.92); border: 3px solid rgba(255, 255, 255, 0.14); text-align: center; }
+  .reg .e { font-size: 92px; }
+  .reg b { display: block; margin-top: 14px; font-family: "Russo", sans-serif; font-weight: 400; font-size: 54px; }
+  .reg span { display: block; margin-top: 12px; font-size: 32px; line-height: 1.3; color: #b8c6da; }
+  .ip { margin-top: 34px; display: inline-block; padding: 18px 40px; border-radius: 26px; font-family: "Russo", sans-serif; font-size: 52px; background: #ffd257; color: #241a00; }
+  #hook { position: absolute; left: 40px; right: 40px; top: 620px; text-align: center; opacity: 0; }
+  #hook h1 { font-size: 150px; }
+</style>
+</head>
+<body>
+<div id="bg"></div>
+<canvas id="map" width="1080" height="1920"></canvas>
+<div id="flash"></div>
+
+<div class="cap top" id="c-hook"><h1>ВЕСЬ СЕРВЕР —<br>ОДНА <span class="gold">КАРТА</span></h1></div>
+<div class="cap bottom" id="c-hook2"><p class="lead">новый режим в ванильном майнкрафте</p></div>
+
+<div class="cap top" id="c-grow"><h2>ИГРАЕШЬ —<br>ГРАНИЦА <span class="gold">РАСТЁТ</span></h2></div>
+<div class="cap bottom" id="c-grow2"><p class="lead">каждая минута на своей земле — очко влияния. Забросил — земля уйдёт соседу</p></div>
+
+<div class="cap top" id="c-build"><h2>СТРОЙ СВОЮ<br><span class="gold">ДЕРЖАВУ</span></h2></div>
+<div class="cap bottom" id="c-build2"><div class="chips"><span class="chip">🏰 Город</span><span class="chip">⚓ Порт</span><span class="chip">⛏ Шахта</span><span class="chip">🌾 Ферма</span><span class="chip">🚀 Ракетная шахта</span></div></div>
+
+<div class="cap top" id="c-war"><h2>ОБЪЯВИЛ ВОЙНУ —<br><span class="red">РАКЕТОЙ</span> ПО ВРАГУ</h2></div>
+<div class="cap bottom" id="c-war2"><p class="lead">удар рушит вражеские постройки и срезает влияние. Блоки мира целы — воюем за землю, а не за гриф</p></div>
+
+<div class="cap top" id="c-reg"><h2>ВЫБЕРИ <span class="gold">СТРОЙ</span></h2></div>
+<div id="regimes">
+  <div class="reg"><div class="e">👑</div><b>Монархия</b><span>постройки дешевле</span></div>
+  <div class="reg"><div class="e">🗳</div><b>Республика</b><span>влияние ×1.25</span></div>
+  <div class="reg"><div class="e">⚔️</div><b>Диктатура</b><span>ракеты вдвое чаще</span></div>
+  <div class="reg"><div class="e">🌾</div><b>Коммуна</b><span>строит каждый</span></div>
+</div>
+
+<div class="cap top" id="c-end"><h1>БЕЗ ПРИВАТОВ.<br><span class="gold">ТОЛЬКО ПОЛИТИКА</span></h1></div>
+<div class="cap bottom" id="c-end2"><p class="lead">карта онлайн: vanillacraft.click/map</p><div class="ip">vanillacraft.dreamkit.pro:25590</div></div>
+
+<script>
+const W = 1080;
+const N = 17;           // клеток по стороне
+const CELL = 60;
+const OX = (W - N * CELL) / 2;
+const OY = 440;
+const ctx = document.getElementById("map").getContext("2d");
+
+// Свой генератор со сидом: карта одна и та же в каждом прогоне.
+let seed = 7;
+const rand = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+
+const STATES = [
+  { name: "НОРДЛАНД", color: "#5aa9ff", seed: [4, 4] },
+  { name: "ИМПЕРИЯ", color: "#c46bff", seed: [13, 3] },
+  { name: "ЮЖНЫЕ", color: "#ff7a45", seed: [12, 12] },
+  { name: "КОММУНА", color: "#62d26f", seed: [4, 13] },
+];
+
+// Рост как в Territorial: Дейкстра от столиц со случайной ценой шага —
+// границы выходят рваными и живыми, а не ровными ромбами.
+const cost = [];
+for (let i = 0; i < N * N; i++) cost.push(1 + rand() * 1.6);
+const dist = new Array(N * N).fill(Infinity);
+const owner = new Array(N * N).fill(-1);
+const queue = [];
+STATES.forEach((s, k) => { const i = s.seed[1] * N + s.seed[0]; dist[i] = 0; owner[i] = k; queue.push(i); });
+while (queue.length) {
+  queue.sort((a, b) => dist[a] - dist[b]);
+  const i = queue.shift();
+  const x = i % N, y = Math.floor(i / N);
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const nx = x + dx, ny = y + dy;
+    if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+    const j = ny * N + nx;
+    const d = dist[i] + cost[j];
+    if (d < dist[j]) { dist[j] = d; owner[j] = owner[i]; queue.push(j); }
+  }
+}
+const DMAX = 7.6; // дальше — ничья земля по краям
+
+// Фронт войны: клетки Нордланда рядом с Империей, которые та отберёт после удара.
+const TARGET = [6, 3]; // шахта Нордланда у границы с Империей
+const front = [];
+for (let i = 0; i < N * N; i++) {
+  if (owner[i] !== 0 || dist[i] > DMAX) continue;
+  const x = i % N, y = Math.floor(i / N);
+  if (Math.hypot(x - TARGET[0], y - TARGET[1]) < 1.6 && x >= TARGET[0]) front.push(i);
+}
+
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const ease = (v) => 1 - Math.pow(1 - clamp(v), 3);
+const fade = (t, a, b, f = 0.35) => clamp((t - a) / f) * clamp((b - t) / f);
+
+function ownerAt(i, t, grow) {
+  if (dist[i] > grow) return -1;
+  if (front.includes(i) && t > 15.2 + (i % 7) * 0.12) return 1;
+  return owner[i];
+}
+
+const BUILD = [
+  [0, 4, 4, "🏰"], [0, 2, 6, "🌾"], [0, 6, 3, "⛏"],
+  [1, 13, 3, "🏰"], [1, 11, 2, "🚀"], [1, 14, 6, "⚓"],
+  [2, 12, 12, "🏰"], [2, 10, 13, "⛏"], [2, 14, 10, "🌾"],
+  [3, 4, 13, "🏰"], [3, 2, 11, "⚓"], [3, 6, 15, "🌾"],
+];
+
+function drawMap(t) {
+  ctx.clearRect(0, 0, W, 1920);
+  // Медленный наезд камеры: статичная карта в ленте пролистывается.
+  const zoom = 1 + 0.06 * Math.sin(t * 0.25) + (t > 20.6 ? -0.08 * ease((t - 20.6) / 2) : 0);
+  const shake = t > 14.8 && t < 15.5 ? (1 - (t - 14.8) / 0.7) * 14 : 0;
+  ctx.save();
+  ctx.translate(W / 2 + Math.sin(t * 90) * shake, OY + N * CELL / 2 + Math.cos(t * 70) * shake);
+  ctx.scale(zoom, zoom);
+  ctx.translate(-W / 2, -(OY + N * CELL / 2));
+
+  const grow = 1.2 + ease(t / 8.5) * (DMAX - 1.2);
+  // Сетка провинций.
+  ctx.strokeStyle = "rgba(255,255,255,0.06)";
+  ctx.lineWidth = 2;
+  for (let k = 0; k <= N; k++) {
+    ctx.beginPath(); ctx.moveTo(OX + k * CELL, OY); ctx.lineTo(OX + k * CELL, OY + N * CELL); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(OX, OY + k * CELL); ctx.lineTo(OX + N * CELL, OY + k * CELL); ctx.stroke();
+  }
+  const owners = [];
+  for (let i = 0; i < N * N; i++) owners.push(ownerAt(i, t, grow));
+  for (let i = 0; i < N * N; i++) {
+    const o = owners[i];
+    if (o < 0) continue;
+    const x = OX + (i % N) * CELL, y = OY + Math.floor(i / N) * CELL;
+    // Свежезахваченная клетка вспыхивает: видно, где идёт рост.
+    const age = (grow - dist[i]) / 0.8;
+    ctx.fillStyle = STATES[o].color;
+    ctx.globalAlpha = 0.72 + 0.28 * clamp(1 - age);
+    ctx.fillRect(x, y, CELL + 0.5, CELL + 0.5);
+    ctx.globalAlpha = 1;
+    // Спорная земля перед захватом — штриховка цветом Империи.
+    if (front.includes(i) && t > 14.8 && o === 0) {
+      ctx.save(); ctx.beginPath(); ctx.rect(x, y, CELL, CELL); ctx.clip();
+      ctx.strokeStyle = STATES[1].color; ctx.lineWidth = 6;
+      for (let k = -CELL; k < CELL * 2; k += 16) { ctx.beginPath(); ctx.moveTo(x + k, y); ctx.lineTo(x + k + CELL, y + CELL); ctx.stroke(); }
+      ctx.restore();
+    }
+  }
+  // Границы.
+  ctx.lineWidth = 5;
+  for (let i = 0; i < N * N; i++) {
+    const o = owners[i];
+    if (o < 0) continue;
+    const cx = i % N, cy = Math.floor(i / N);
+    const x = OX + cx * CELL, y = OY + cy * CELL;
+    const other = (dx, dy) => {
+      const nx = cx + dx, ny = cy + dy;
+      if (nx < 0 || ny < 0 || nx >= N || ny >= N) return true;
+      return owners[ny * N + nx] !== o;
+    };
+    ctx.strokeStyle = STATES[o].color;
+    ctx.beginPath();
+    if (other(0, -1)) { ctx.moveTo(x, y); ctx.lineTo(x + CELL, y); }
+    if (other(0, 1)) { ctx.moveTo(x, y + CELL); ctx.lineTo(x + CELL, y + CELL); }
+    if (other(-1, 0)) { ctx.moveTo(x, y); ctx.lineTo(x, y + CELL); }
+    if (other(1, 0)) { ctx.moveTo(x + CELL, y); ctx.lineTo(x + CELL, y + CELL); }
+    ctx.stroke();
+  }
+
+  // Постройки выскакивают по очереди.
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  BUILD.forEach(([s, x, y, icon], k) => {
+    const start = 9.0 + k * 0.22;
+    let p = clamp((t - start) / 0.35);
+    // Шахта Нордланда в точке удара снесена ракетой.
+    if (s === 0 && x === TARGET[0] && y === TARGET[1] && t > 14.8) p = 0;
+    if (p <= 0) return;
+    const pop = p < 1 ? 1 + Math.sin(p * Math.PI) * 0.5 : 1;
+    ctx.font = `${Math.round(48 * pop)}px "Noto Color Emoji"`;
+    ctx.fillText(icon, OX + (x + 0.5) * CELL, OY + (y + 0.5) * CELL + 2);
+  });
+
+  // Названия государств.
+  if (grow > 3) {
+    ctx.font = '400 44px "Russo"';
+    ctx.lineJoin = "round";
+    STATES.forEach((s, k) => {
+      let sx = 0, sy = 0, n = 0;
+      owners.forEach((o, i) => { if (o === k) { sx += i % N + 0.5; sy += Math.floor(i / N) + 0.5; n++; } });
+      if (!n) return;
+      ctx.globalAlpha = clamp((grow - 3) / 1.5);
+      const lx = OX + (sx / n) * CELL, ly = OY + (sy / n) * CELL - CELL * 0.9;
+      ctx.lineWidth = 10; ctx.strokeStyle = "rgba(4,6,10,0.85)"; ctx.strokeText(s.name, lx, ly);
+      ctx.fillStyle = "#fff"; ctx.fillText(s.name, lx, ly);
+      ctx.globalAlpha = 1;
+    });
+  }
+
+  // Ракета: из шахты Империи дугой в город Нордланда.
+  const launch = 13.4, impact = 14.8;
+  const from = [OX + 11.5 * CELL, OY + 2.5 * CELL];
+  const to = [OX + (TARGET[0] + 0.5) * CELL, OY + (TARGET[1] + 0.5) * CELL];
+  if (t > launch && t < impact + 0.05) {
+    const p = clamp((t - launch) / (impact - launch));
+    const pos = (q) => [from[0] + (to[0] - from[0]) * q, from[1] + (to[1] - from[1]) * q - Math.sin(q * Math.PI) * 230];
+    // Дымный след.
+    for (let q = Math.max(0, p - 0.45); q < p; q += 0.012) {
+      const [x, y] = pos(q);
+      ctx.fillStyle = `rgba(255,${150 + 80 * (q / p)},90,${0.15 + 0.6 * (1 - (p - q) / 0.45)})`;
+      ctx.beginPath(); ctx.arc(x, y, 7 + 10 * (1 - (p - q) / 0.45), 0, Math.PI * 2); ctx.fill();
+    }
+    const [x, y] = pos(p);
+    const [x2, y2] = pos(Math.min(1, p + 0.01));
+    ctx.save(); ctx.translate(x, y); ctx.rotate(Math.atan2(y2 - y, x2 - x) + Math.PI / 4);
+    ctx.font = '64px "Noto Color Emoji"'; ctx.fillText("🚀", 0, 0); ctx.restore();
+  }
+  if (t > impact && t < impact + 1.6) {
+    const p = (t - impact) / 1.6;
+    ctx.strokeStyle = `rgba(255,190,90,${1 - p})`; ctx.lineWidth = 14 * (1 - p);
+    ctx.beginPath(); ctx.arc(to[0], to[1], 30 + p * 330, 0, Math.PI * 2); ctx.stroke();
+    const grad = ctx.createRadialGradient(to[0], to[1], 0, to[0], to[1], 200 * (0.5 + p));
+    grad.addColorStop(0, `rgba(255,240,200,${0.95 * (1 - p)})`);
+    grad.addColorStop(0.4, `rgba(255,120,40,${0.7 * (1 - p)})`);
+    grad.addColorStop(1, "rgba(255,60,20,0)");
+    ctx.fillStyle = grad; ctx.beginPath(); ctx.arc(to[0], to[1], 200 * (0.5 + p), 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+
+  // Под режимами и финалом карта притушена, чтобы текст читался.
+  const dim = Math.max(fade(t, 17.2, 20.6), 0.45 * clamp((t - 20.6) / 0.4));
+  if (dim > 0) { ctx.fillStyle = `rgba(5,7,12,${0.72 * dim})`; ctx.fillRect(0, 0, W, 1920); }
+}
+
+const CAPS = [
+  ["c-hook", 0, 3.2], ["c-hook2", 0.3, 3.2],
+  ["c-grow", 3.2, 8.8], ["c-grow2", 3.5, 8.8],
+  ["c-build", 8.8, 13.2], ["c-build2", 9.1, 13.2],
+  ["c-war", 13.2, 17.2], ["c-war2", 15.4, 17.2],
+  ["c-reg", 17.2, 20.6],
+  ["c-end", 20.6, 99], ["c-end2", 21.0, 99],
+];
+
+window.render = (t) => {
+  drawMap(t);
+  for (const [id, a, b] of CAPS) {
+    const el = document.getElementById(id);
+    // Первые кадры крючка — сразу на месте: в ленте нет времени на проявление.
+    const o = a === 0 ? clamp((b - t) / 0.3) : fade(t, a, b, 0.3);
+    el.style.opacity = o;
+    el.style.transform = `translateY(${(1 - clamp((t - a) / 0.3)) * 40}px) scale(${a === 0 ? 1 + 0.04 * Math.sin(t * 6) : 1})`;
+  }
+  const regs = document.getElementById("regimes");
+  regs.style.opacity = fade(t, 17.4, 20.6, 0.3);
+  [...regs.children].forEach((card, k) => {
+    const p = ease((t - 17.4 - k * 0.25) / 0.4);
+    card.style.opacity = p;
+    card.style.transform = `scale(${0.7 + 0.3 * p})`;
+  });
+  document.getElementById("flash").style.opacity = t > 14.8 && t < 15.3 ? 0.85 * (1 - (t - 14.8) / 0.5) : 0;
+};
+</script>
+</body>
+</html>
