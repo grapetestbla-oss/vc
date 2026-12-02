@@ -15,7 +15,7 @@ export const CONFIG = {
   /** Канал сообщества: ссылка в шапке и подвале сайта. */
   telegramChannel: text("TELEGRAM_CHANNEL_URL", "https://t.me/vanillacraftx"),
   /** Адрес игрового сервера для подписи на первом экране. */
-  serverAddress: text("MC_SERVER_ADDRESS", "vanillacraft.dreamkit.pro:25590"),
+  serverAddress: text("MC_SERVER_ADDRESS", "vanillacraft.click"),
   /** Возврат игроку в мини-играх. 0.95 = 5% преимущества заведения. */
   rtp: num("GAME_RTP", 0.95),
   minBet: num("GAME_MIN_BET", 10),

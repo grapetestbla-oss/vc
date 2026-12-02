@@ -721,8 +721,10 @@ html.craft body {
     var(--bg);
 }
 html.craft body::before { display: none; }
-html.craft h1, html.craft h2, html.craft h3, html.craft .craft-font { font-family: "Pixelify Sans", sans-serif; letter-spacing: 0.01em; }
-html.craft .eyebrow { font-family: "Press Start 2P", monospace; font-size: 10px; letter-spacing: 0.08em; color: var(--gold); }
+/* Пиксельный шрифт — только на латинском «VANILLA» и коротких метках:
+   кириллица в нём читается ломаной, поэтому заголовки и кнопки остаются
+   обычным шрифтом сайта, а «майнкрафтность» дают цвета, рамки и фактура. */
+html.craft .eyebrow { color: var(--gold); }
 
 /* Панели и кнопки — как интерфейс игры: прямые углы и скос света. */
 html.craft .panel {
@@ -734,8 +736,7 @@ html.craft .panel {
 html.craft .panel-hover:hover { border-color: var(--gold); transform: translateY(-2px); }
 html.craft .btn, html.craft .btn-ghost {
   border-radius: 0;
-  font-family: "Pixelify Sans", sans-serif;
-  font-weight: 600;
+  font-weight: 650;
   border: 3px solid #0c1207;
 }
 html.craft .btn {
@@ -805,7 +806,7 @@ html.craft .input { border-radius: 0; border: 3px solid #0c1207; background: #00
 }
 .craft-band-track { display: flex; width: max-content; animation: craft-band 38s linear infinite; }
 .craft-band-track > span { display: flex; }
-.craft-band-track > span > span { font-family: "Pixelify Sans", sans-serif; font-weight: 700; font-size: clamp(22px, 3vw, 40px); color: #3f7f1f; padding: 0 0.5em; white-space: nowrap; }
+.craft-band-track > span > span { font-family: "Russo One", sans-serif; font-weight: 400; font-size: clamp(22px, 3vw, 40px); color: #3f7f1f; padding: 0 0.5em; white-space: nowrap; }
 .craft-band i { font-style: normal; color: #f9b821; margin-left: 1em; }
 @keyframes craft-band { to { transform: translateX(-50%); } }
 

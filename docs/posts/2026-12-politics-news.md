@@ -49,4 +49,4 @@
 
 Все команды — /state помощь. Подробные правила — на vanillacraft.click/map.
 
-IP: vanillacraft.dreamkit.pro:25590
+IP: vanillacraft.click

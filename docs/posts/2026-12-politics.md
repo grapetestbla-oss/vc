@@ -34,5 +34,5 @@
 
 /state помощь — все команды
 
-▶️ IP: vanillacraft.dreamkit.pro:25590
+▶️ IP: vanillacraft.click
 🗺 Карта: vanillacraft.click/map
