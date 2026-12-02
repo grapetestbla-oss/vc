@@ -110,6 +110,10 @@ public final class StateManager implements Listener {
         return members.get(Accounts.name(player).toLowerCase(Locale.ROOT));
     }
 
+    public State byId(String id) {
+        return states.get(id);
+    }
+
     public State byTag(String tag) {
         for (State state : states.values()) {
             if (state.tag().equalsIgnoreCase(tag)) return state;

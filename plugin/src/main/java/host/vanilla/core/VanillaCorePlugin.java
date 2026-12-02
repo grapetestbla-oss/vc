@@ -38,6 +38,7 @@ import host.vanilla.core.season.GiveawayNotifier;
 import host.vanilla.core.season.ActivityTracker;
 import host.vanilla.core.season.DailyRestart;
 import host.vanilla.core.relics.Relics;
+import host.vanilla.core.states.MapManager;
 import host.vanilla.core.states.StateCommand;
 import host.vanilla.core.states.StateManager;
 import host.vanilla.core.season.PassCommand;
@@ -102,6 +103,7 @@ public final class VanillaCorePlugin extends JavaPlugin {
     private PassMenu passMenu;
     private Relics relics;
     private StateManager states;
+    private MapManager map;
     private DiceGame dice;
     private ShopManager shop;
     private HomesManager homes;
@@ -153,6 +155,7 @@ public final class VanillaCorePlugin extends JavaPlugin {
         passMenu = new PassMenu(this, messages);
         relics = new Relics(this, messages);
         states = new StateManager(this, messages);
+        map = new MapManager(this, messages);
         dice = new DiceGame(this, messages);
         shop = new ShopManager(this);
         homes = new HomesManager(this);
@@ -207,6 +210,7 @@ public final class VanillaCorePlugin extends JavaPlugin {
         manager.registerEvents(passMenu, this);
         manager.registerEvents(relics, this);
         manager.registerEvents(states, this);
+        manager.registerEvents(map, this);
         manager.registerEvents(new ReportMenuListener(this, reports), this);
         manager.registerEvents(new CosmeticListener(this, cosmetics), this);
         manager.registerEvents(new ShopListener(this, shopCommands, messages), this);
@@ -310,6 +314,7 @@ public final class VanillaCorePlugin extends JavaPlugin {
         quests.start();
         relics.start();
         states.start();
+        map.start();
         // Поручения с сайта (очистка инвентаря) забираем в том же ритме, что и новости.
         getServer().getScheduler().runTaskTimer(this, actions::poll,
                 config.newsPollSeconds * 20L + 40L, config.newsPollSeconds * 20L);
@@ -571,6 +576,7 @@ public final class VanillaCorePlugin extends JavaPlugin {
         quests.forget(player);
         passMenu.forget(player);
         states.forget(player);
+        map.forget(player);
         homes.forget(player);
         checks.onQuit(player);
         esp.disable(player);
@@ -593,6 +599,7 @@ public final class VanillaCorePlugin extends JavaPlugin {
         }
         if (cosmetics != null) cosmetics.shutdown();
         if (relics != null) relics.shutdown();
+        if (map != null) map.shutdown();
         if (xray != null) xray.save();
     }
 
@@ -628,6 +635,7 @@ public final class VanillaCorePlugin extends JavaPlugin {
     public PassMenu passMenu() { return passMenu; }
     public Relics relics() { return relics; }
     public StateManager states() { return states; }
+    public MapManager map() { return map; }
     public SparkManager sparks() { return sparks; }
     public GiveawayNotifier giveaways() { return giveaways; }
     public JailJobs jailJobs() { return jailJobs; }

@@ -4176,6 +4176,9 @@ const run = async () => {
     await api("/api/panel/pass", { method: "POST", cookie: steve.session, body: { mode: "schedule" } });
   }
 
+  // Блок карты продолжает с жителями блока государств: заново набивать им
+  // третий уровень — двести с лишним запросов впустую.
+  let mapPeople;
   {
     console.log("— Государства —");
     const act = (who, action, args = {}) =>
@@ -4323,6 +4326,177 @@ const run = async () => {
     const list = (await api("/api/mc/states", { serverToken: TOKEN })).json;
     check("распущенного государства больше нет", !list?.states?.some((s) => s.tag === "ЮГ"), list?.states?.map((s) => s.tag));
     check("и его союзов тоже", (list?.relations ?? []).length === 0, list?.relations);
+    mapPeople = { vlad, oleg, ivan, katya };
+  }
+
+  {
+    console.log("— Карта провинций —");
+    // Здесь живут Vlad, Oleg, Ivan и Katya из блока государств: у Влада и
+    // Олега третий уровень, все четверо сейчас без государства.
+    const act = (who, action, args = {}) =>
+      api("/api/states/action", { method: "POST", cookie: who.session, body: { action, ...args } });
+    const fromGame = (login, action, args = {}) =>
+      api("/api/mc/states/action", { method: "POST", serverToken: TOKEN, body: { login, action, args } });
+    const presence = (entries, times = 1) =>
+      (async () => {
+        let last;
+        for (let i = 0; i < times; i++) {
+          last = await api("/api/mc/map/presence", { method: "POST", serverToken: TOKEN, body: { entries } });
+        }
+        return last;
+      })();
+    const publicMap = async () => (await api("/api/map")).json;
+    const owner = (map, px, pz) => {
+      const province = map?.provinces?.find((p) => p.px === px && p.pz === pz);
+      return map?.states?.find((s) => s.id === province?.ownerId)?.tag ?? null;
+    };
+    const { vlad, oleg, ivan, katya } = mapPeople;
+    for (const who of [vlad, oleg, katya]) {
+      const me = await api("/api/me", { cookie: who.session });
+      await api("/api/panel/balance", { method: "POST", cookie: steve.session, body: { userId: me.json.id, amount: 20000, reason: "тест карты" } });
+    }
+
+    const mapPage = await fetch(BASE + "/map");
+    check("страница карты открыта всем", mapPage.status === 200, mapPage.status);
+    check("на ней правила построек и строя", (await mapPage.text()).includes("Ракетная шахта"), null);
+    check("тик влияния закрыт без токена", (await api("/api/mc/map/presence", { method: "POST", body: { entries: [] } })).status === 401);
+    check("карта для плагина закрыта без токена", (await api("/api/mc/map")).status === 401);
+
+    await act(vlad, "create", { tag: "ЗАП", name: "Запад", color: "#e05a47" });
+    await act(oleg, "create", { tag: "ВОС", name: "Восток", color: "#4f8be0" });
+    await act(vlad, "invite", { login: "Ivan" });
+    await act(ivan, "accept", { tag: "ЗАП" });
+    await act(oleg, "invite", { login: "Katya" });
+    await act(katya, "accept", { tag: "ВОС" });
+    await act(vlad, "donate", { amount: 15000 });
+    await act(oleg, "donate", { amount: 15000 });
+
+    const city = "world;100.0;64.0;100.0;0.0;0.0";
+    const noPlace = await act(vlad, "build", { kind: "город" });
+    check("строят только в игре, с точкой", noPlace.json?.ok === false, noPlace.json);
+    const nether = await fromGame("Vlad", "build", { kind: "город", location: "world_nether;100.0;64.0;100.0;0.0;0.0" });
+    check("в аду не строят", nether.json?.ok === false && nether.json?.message?.includes("верхнем"), nether.json);
+    const outpostFirst = await fromGame("Vlad", "build", { kind: "застава", location: city });
+    check("на ничейной земле — только первый город", outpostFirst.json?.ok === false && outpostFirst.json?.message?.includes("не ваша"), outpostFirst.json);
+    const unknown = await fromGame("Vlad", "build", { kind: "замок", location: city });
+    check("неизвестную постройку перечисляют", unknown.json?.ok === false && unknown.json?.message?.includes("ракетная"), unknown.json);
+    const citizenBuild = await fromGame("Ivan", "build", { kind: "город", location: city });
+    check("при монархии гражданин не строит", citizenBuild.json?.ok === false, citizenBuild.json);
+    const founded = await fromGame("Vlad", "build", { kind: "город", location: city, name: "Столица" });
+    check("первый город ставится на ничейной земле", founded.json?.ok === true, founded.json);
+    check("монархия строит на 10% дешевле", founded.json?.message?.includes("1800"), founded.json);
+    let map = await publicMap();
+    check("город сразу закрепляет провинцию", owner(map, 0, 0) === "ЗАП", map?.provinces);
+    check("на карте видна постройка", map?.buildings?.some((b) => b.kind === "CITY" && b.px === 0 && b.pz === 0), map?.buildings);
+    check("публичная карта не выдаёт координаты баз", map?.buildings?.every((b) => b.location === undefined && b.x === undefined), map?.buildings);
+    const pluginMap = (await api("/api/mc/map", { serverToken: TOKEN })).json;
+    const pluginCity = pluginMap?.buildings?.find((b) => b.kind === "CITY");
+    check("плагин знает точку ядра и его блок", pluginCity?.location === city && pluginCity?.core === "BELL", pluginCity);
+    const sameCity = await fromGame("Vlad", "build", { kind: "город", location: "world;150.0;64.0;150.0;0.0;0.0" });
+    check("второй город в провинции не ставится", sameCity.json?.ok === false, sameCity.json);
+
+    // Восток стоит в той же провинции: две минуты в тик на двоих. У
+    // основателя шестьдесят очков форы — отбирать придётся тридцать с лишним тиков.
+    const strangers = await presence([{ login: "Steve", x: 12900, z: 12900 }]);
+    check("чужак без государства влияния не даёт", strangers.json?.changes?.length === 0, strangers.json);
+    check("и провинцию не создаёт", !(await publicMap())?.provinces?.some((p) => p.px === 50), null);
+    const east = [{ login: "Oleg", x: 120, z: 90 }, { login: "Katya", x: 130, z: 80 }];
+    const firstTicks = await presence(east, 6);
+    check("пока влияния мало, провинция не меняет владельца", firstTicks.json?.changes?.length === 0 && owner(await publicMap(), 0, 0) === "ЗАП", firstTicks.json);
+    map = await publicMap();
+    const contested = map?.provinces?.find((p) => p.px === 0 && p.pz === 0);
+    check("на карте видно, кто подбирается", contested?.influence?.some((row) => map.states.find((s) => s.id === row.stateId)?.tag === "ВОС"), contested);
+    let flipped = null;
+    for (let i = 0; i < 30 && !flipped; i++) {
+      const tick = await presence(east);
+      flipped = tick.json?.changes?.find((change) => change.px === 0 && change.pz === 0) ?? null;
+    }
+    check("кто дольше стоит в провинции, тот её и забирает", owner(await publicMap(), 0, 0) === "ВОС", flipped);
+    check("тик сообщает плагину о смене владельца", Boolean(flipped?.to), flipped);
+    const westPage = await (await fetch(BASE + "/states/" + encodeURIComponent("ЗАП"))).text();
+    check("потеря земли в летописи", westPage.includes("Провинция 0:0 ушла к «Восток»"), null);
+
+    // Свой город рядом даёт западу полуторное влияние: отбивают быстрее.
+    const west = [{ login: "Vlad", x: 40, z: 40 }, { login: "Ivan", x: 60, z: 60 }];
+    await presence(west, 12);
+    check("город помогает отбить провинцию", owner(await publicMap(), 0, 0) === "ЗАП", (await publicMap())?.provinces);
+
+    // Строй.
+    const citizenRegime = await act(ivan, "regime", { regime: "коммуна" });
+    check("строй меняет только правитель", citizenRegime.json?.ok === false, citizenRegime.json);
+    const badRegime = await act(vlad, "regime", { regime: "анархия" });
+    check("неизвестный строй перечисляют", badRegime.json?.ok === false && badRegime.json?.message?.includes("коммуна"), badRegime.json);
+    const commune = await act(vlad, "regime", { regime: "коммуна" });
+    check("первая смена строя — без ожидания", commune.json?.ok === true, commune.json);
+    const again = await act(vlad, "regime", { regime: "REPUBLIC" });
+    check("следующая — не раньше чем через две недели", again.json?.ok === false && again.json?.message?.includes("дн."), again.json);
+    const farm = await fromGame("Ivan", "build", { kind: "ферма", location: "world;200.0;70.0;200.0;0.0;0.0" });
+    check("в коммуне строит и гражданин", farm.json?.ok === true, farm.json);
+    check("и на четверть дешевле", farm.json?.message?.includes("750"), farm.json);
+    const unripe = await act(ivan, "harvest");
+    check("свежая ферма урожая не даёт", unripe.json?.ok === false && unripe.json?.message?.includes("созрели"), unripe.json);
+    if (process.env.STATE_HARVEST_HOURS) {
+      await new Promise((resolve) => setTimeout(resolve, Number(process.env.STATE_HARVEST_HOURS) * 3_600_000 + 500));
+      const harvested = await act(ivan, "harvest");
+      check("созревшая ферма собирается", harvested.json?.ok === true, harvested.json);
+      const parcel = await api("/api/mc/actions?online=Ivan", { serverToken: TOKEN });
+      const food = (parcel.json?.actions ?? []).find((action) => action.login === "Ivan" && action.kind === "GIVE_ITEM");
+      check("урожай приходит посылкой в игру", food?.payload?.items?.some((item) => item.material === "BREAD"), food);
+      if (food) await api("/api/mc/actions", { method: "POST", serverToken: TOKEN, body: { ids: [food.id] } });
+      const twice = await act(ivan, "harvest");
+      check("дважды за раз не собрать", twice.json?.ok === false, twice.json);
+    } else {
+      skip("урожай фермы", "сайт поднят без STATE_HARVEST_HOURS");
+    }
+
+    // Ракеты: востоку нужна своя земля и шахта.
+    await presence([{ login: "Oleg", x: 1300, z: 1300 }, { login: "Katya", x: 1310, z: 1290 }], 16);
+    check("провинция берётся одним присутствием", owner(await publicMap(), 5, 5) === "ВОС", null);
+    const silo = await fromGame("Oleg", "build", { kind: "ракетная", location: "world;1300.0;64.0;1300.0;0.0;0.0" });
+    check("ракетная шахта строится на своей земле", silo.json?.ok === true && silo.json?.message?.includes("3600"), silo.json);
+    const peaceful = await fromGame("Oleg", "missile", { x: 100, z: 100 });
+    check("без войны ракету не запустить", peaceful.json?.ok === false && peaceful.json?.message?.includes("войн"), peaceful.json);
+    await act(oleg, "war", { tag: "ЗАП" });
+    const katyaFires = await fromGame("Katya", "missile", { x: 100, z: 100 });
+    check("гражданин ракету не запускает", katyaFires.json?.ok === false, katyaFires.json);
+    const ownTarget = await fromGame("Oleg", "missile", { x: 1300, z: 1300 });
+    check("по своей земле не стреляют", ownTarget.json?.ok === false, ownTarget.json);
+    const westBefore = (await api("/api/mc/map", { serverToken: TOKEN })).json;
+    const westInfluence = westBefore?.provinces?.find((p) => p.px === 0 && p.pz === 0)?.influence?.find((row) => row.stateId === westBefore.states.find((s) => s.tag === "ЗАП").id)?.points;
+    const strike = await fromGame("Oleg", "missile", { x: 104, z: 98 });
+    check("ракета по врагу на войне летит", strike.json?.ok === true && strike.json?.message?.includes("разрушено построек: 1"), strike.json);
+    const afterStrike = (await api("/api/mc/map", { serverToken: TOKEN })).json;
+    check("ракета рушит постройку у точки удара", !afterStrike?.buildings?.some((b) => b.kind === "CITY" && b.location === city), afterStrike?.buildings);
+    check("а дальнюю не трогает", afterStrike?.buildings?.some((b) => b.kind === "FARM"), afterStrike?.buildings);
+    const westAfter = afterStrike?.provinces?.find((p) => p.px === 0 && p.pz === 0)?.influence?.find((row) => row.stateId === afterStrike.states.find((s) => s.tag === "ЗАП").id)?.points;
+    check("и вдвое срезает влияние врага", westAfter <= Math.ceil(westInfluence / 2) + 1 && westAfter >= Math.floor(westInfluence / 2) - 1, { westInfluence, westAfter });
+    const reload = await fromGame("Oleg", "missile", { x: 210, z: 210 });
+    check("шахте нужна перезарядка", reload.json?.ok === false && reload.json?.message?.includes("перезаряжается"), reload.json);
+
+    // Диверсия: ядро ломают только враги на войне.
+    const siloLocation = "world;1300.0;64.0;1300.0;0.0;0.0";
+    const outsider = await api("/api/mc/map/core", { method: "POST", serverToken: TOKEN, body: { login: "Steve", location: siloLocation } });
+    check("чужак без государства ядро не рушит", outsider.json?.ok === false, outsider.json);
+    const own = await api("/api/mc/map/core", { method: "POST", serverToken: TOKEN, body: { login: "Katya", location: siloLocation } });
+    check("свои ядро не рушат", own.json?.ok === false, own.json);
+    const sabotage = await api("/api/mc/map/core", { method: "POST", serverToken: TOKEN, body: { login: "Ivan", location: siloLocation } });
+    check("враг на войне рушит ядро", sabotage.json?.ok === true, sabotage.json);
+    const noSilo = await fromGame("Oleg", "missile", { x: 210, z: 210 });
+    check("без шахты ракет нет", noSilo.json?.ok === false && noSilo.json?.message?.includes("шахта"), noSilo.json);
+    const eastPage = await (await fetch(BASE + "/states/" + encodeURIComponent("ВОС"))).text();
+    check("диверсия в летописи", eastPage.includes("Диверсия: Ivan"), null);
+
+    // Диктатура держит граждан выкупом.
+    await act(oleg, "regime", { regime: "диктатура" });
+    const katyaBefore = (await api("/api/me", { cookie: katya.session })).json.balanceVc;
+    const left = await act(katya, "leave");
+    check("из диктатуры уходят с выкупом", left.json?.ok === true && left.json?.message?.includes("200"), left.json);
+    const katyaAfter = (await api("/api/me", { cookie: katya.session })).json.balanceVc;
+    check("выкуп списан с баланса", katyaBefore - katyaAfter === 200, { katyaBefore, katyaAfter });
+
+    await act(oleg, "disband");
+    check("земля распущенного государства становится ничьей", owner(await publicMap(), 5, 5) === null, null);
+    await act(vlad, "disband");
   }
 
   console.log("— Мост чата с Telegram —");

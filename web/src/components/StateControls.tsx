@@ -129,7 +129,17 @@ type Details = {
   invited: string[];
   others: { tag: string; name: string }[];
   viewer: { role: "RULER" | "MINISTER" | "CITIZEN" | null };
+  regime: string;
 };
+
+// Список режимов дублирует REGIMES из lib/map.ts намеренно: тянуть серверный
+// модуль с Prisma в клиентский бандл ради четырёх подписей не стоит.
+const REGIME_OPTIONS = [
+  ["MONARCHY", "Монархия"],
+  ["REPUBLIC", "Республика"],
+  ["DICTATORSHIP", "Диктатура"],
+  ["COMMUNE", "Коммуна"],
+] as const;
 
 export function StateManage({ state }: { state: Details }) {
   const { act, busy, note } = useAction();
@@ -298,6 +308,23 @@ export function StateManage({ state }: { state: Details }) {
                 onChange={(event) => act("color", { color: event.target.value })}
               />
               <span className="muted text-xs">Столицу назначают в игре: /state столица</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                className="input flex-1"
+                value={state.regime}
+                disabled={busy}
+                onChange={(event) =>
+                  act("regime", { regime: event.target.value }, "Сменить строй? Следующая смена — через две недели.")
+                }
+              >
+                {REGIME_OPTIONS.map(([key, title]) => (
+                  <option key={key} value={key}>
+                    {title}
+                  </option>
+                ))}
+              </select>
+              <span className="muted text-xs">Строй</span>
             </div>
             <button
               className="btn-ghost"

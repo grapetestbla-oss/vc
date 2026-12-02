@@ -4,14 +4,20 @@ import { audit } from "./audit";
 import { applyTransaction, InsufficientFunds } from "./economy";
 import { levelFromPlaytime } from "./levels";
 import { escapeHtml, relayChatId, sendMessage } from "./telegram";
+import { build, BUILDINGS, changeRegime, harvest, launchMissile, MapError, parseLocation, regimeOf } from "./map";
+
+function coords(location: string): string | null {
+  const at = parseLocation(location);
+  return at ? `${Math.round(at.x)} ${Math.round(at.y)} ${Math.round(at.z)}` : null;
+}
 
 /**
  * Государства игроков.
  *
- * Земли за государством не закреплены: приватов на сервере нет и не будет.
- * Государство держится на людях, казне и дипломатии — это способ договориться
- * и воевать организованно, а не способ запереть кусок карты. Поэтому всё, что
- * тут есть, — это роли, деньги, отношения и летопись.
+ * Приватов на сервере нет и не будет: земля на карте провинций (map.ts) —
+ * это влияние и доход, а не защита блоков. Государство держится на людях,
+ * казне и дипломатии — это способ договориться и воевать организованно, а не
+ * способ запереть кусок карты.
  *
  * Считает и решает сайт. Плагин присылает «игрок X хочет сделать Y» одним
  * маршрутом и показывает ответ словами — правила живут в одном месте, и для
@@ -98,14 +104,16 @@ export async function stateDetails(tag: string, viewerId: string | null) {
       },
       invites: { include: { user: { select: { login: true } } }, orderBy: { createdAt: "asc" } },
       events: { orderBy: { createdAt: "desc" }, take: 50 },
+      buildings: { orderBy: { createdAt: "asc" } },
     },
   });
   if (!state) return null;
 
-  const [relations, proposals, others] = await Promise.all([
+  const [relations, proposals, others, provinces] = await Promise.all([
     db.stateRelation.findMany({ where: { OR: [{ aId: state.id }, { bId: state.id }] } }),
     db.stateProposal.findMany({ where: { OR: [{ fromId: state.id }, { toId: state.id }] } }),
     db.state.findMany({ select: { id: true, tag: true, name: true, color: true } }),
+    db.province.count({ where: { ownerId: state.id } }),
   ]);
   const byId = new Map(others.map((other) => [other.id, other]));
 
@@ -124,6 +132,18 @@ export async function stateDetails(tag: string, viewerId: string | null) {
     treasuryVc: state.treasuryVc,
     hasCapital: Boolean(state.capital),
     createdAt: state.createdAt,
+    regime: state.regime,
+    regimeTitle: regimeOf(state.regime).title,
+    regimeAbout: regimeOf(state.regime).about,
+    provinces,
+    // Где стоят постройки — видно только своим: координаты чужих баз сайт не раздаёт.
+    buildings: state.buildings.map((building) => ({
+      id: building.id,
+      title: BUILDINGS[building.kind as keyof typeof BUILDINGS]?.title ?? building.kind,
+      name: building.name,
+      province: `${building.px}:${building.pz}`,
+      at: viewerId && state.members.some((member) => member.userId === viewerId) ? coords(building.location) : null,
+    })),
     members: state.members
       .map((member) => ({ login: member.user.login, role: member.role as Role, joinedAt: member.joinedAt }))
       .sort((a, b) => roleOrder[a.role] - roleOrder[b.role] || a.joinedAt.getTime() - b.joinedAt.getTime()),
@@ -187,6 +207,7 @@ export async function statesForPlugin() {
       name: state.name,
       color: state.color,
       capital: state.capital,
+      regime: state.regime,
       members: state.members.map((member) => ({ login: member.user.login, role: member.role })),
     })),
     relations: relations.map((relation) => ({ a: relation.aId, b: relation.bId, kind: relation.kind })),
@@ -264,7 +285,7 @@ export async function stateAction(
     await audit({ actorId: userId, action: `state.${action}`, meta: args as Prisma.InputJsonValue });
     return { ok: true, message };
   } catch (error) {
-    if (error instanceof StateError) return { ok: false, message: error.message };
+    if (error instanceof StateError || error instanceof MapError) return { ok: false, message: error.message };
     if (error instanceof InsufficientFunds) return { ok: false, message: "Недостаточно VC" };
     if ((error as { code?: string }).code === "P2002") {
       return { ok: false, message: "Так уже есть — возможно, вы нажали дважды" };
@@ -392,11 +413,17 @@ async function run(me: Actor, action: string, args: Record<string, unknown>): Pr
       if (member.role === "RULER") {
         throw new StateError("Правитель не уходит просто так: передайте власть или распустите государство");
       }
+      // Из диктатуры просто так не уходят: выкуп идёт в казну.
+      const fee = regimeOf(member.state.regime).leaveFee;
       await db.$transaction(async (tx) => {
+        if (fee > 0) {
+          await applyTransaction({ userId: me.id, type: "STATE", amount: -fee, meta: { reason: "state_leave_fee", tag: member.state.tag }, tx });
+          await tx.state.update({ where: { id: member.stateId }, data: { treasuryVc: { increment: fee } } });
+        }
         await tx.stateMember.delete({ where: { id: member.id } });
-        await event(tx, member.stateId, `${me.login} покинул государство`);
+        await event(tx, member.stateId, `${me.login} покинул государство${fee ? ` (выкуп ${fee} VC)` : ""}`);
       });
-      return `Вы покинули «${member.state.name}»`;
+      return `Вы покинули «${member.state.name}»${fee ? `, выкуп ${fee} VC ушёл в казну` : ""}`;
     }
 
     case "kick": {
@@ -467,6 +494,10 @@ async function run(me: Actor, action: string, args: Record<string, unknown>): Pr
         }
         await tx.stateRelation.deleteMany({ where: { OR: [{ aId: state.id }, { bId: state.id }] } });
         await tx.stateProposal.deleteMany({ where: { OR: [{ fromId: state.id }, { toId: state.id }] } });
+        // Провинции ссылаются на государство без внешнего ключа (у ничейной
+        // земли владельца нет), поэтому освобождаем их руками.
+        await tx.province.updateMany({ where: { ownerId: state.id }, data: { ownerId: null, ownerSince: null } });
+        await tx.provinceInfluence.deleteMany({ where: { stateId: state.id } });
         await tx.state.delete({ where: { id: state.id } });
       });
       await announce(`🏚 Государство «${escapeHtml(state.name)}» [${escapeHtml(state.tag)}] распущено`);
@@ -620,6 +651,19 @@ async function run(me: Actor, action: string, args: Record<string, unknown>): Pr
       });
       return `Союз с «${other.name}» разорван`;
     }
+
+    // Карта: постройки, урожай, строй и ракеты считает map.ts.
+    case "build":
+      return (await build(await mine(me.id), me.login, text("kind"), text("location"), text("name"))).message;
+
+    case "harvest":
+      return harvest(await mine(me.id), me);
+
+    case "regime":
+      return changeRegime(await mine(me.id), me.login, text("regime"));
+
+    case "missile":
+      return (await launchMissile(await mine(me.id), me.login, Number(args.x), Number(args.z))).message;
 
     default:
       throw new StateError("Неизвестное действие");

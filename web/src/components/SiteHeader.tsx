@@ -10,6 +10,7 @@ import { useT } from "./LangProvider";
 
 const LINKS = [
   { href: "/pass", label: "Зимний пропуск" },
+  { href: "/map", label: "Карта" },
   { href: "/states", label: "Государства" },
   { href: "/event", label: "Осенний ивент" },
   { href: "/giveaways", label: "Розыгрыши" },

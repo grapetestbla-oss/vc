@@ -39,7 +39,13 @@ export default async function StatePage({ params }: { params: Promise<{ tag: str
         {state.motto && <p className="fade-up muted italic">«{state.motto}»</p>}
         <p className="fade-up text-sm">
           Граждан: {state.members.length} · казна {state.treasuryVc.toLocaleString("ru")} VC
-          {state.hasCapital ? " · столица назначена" : ""}
+          {state.hasCapital ? " · столица назначена" : ""} · провинций{" "}
+          <Link href="/map" className="underline">
+            {state.provinces}
+          </Link>
+        </p>
+        <p className="fade-up text-sm" title={state.regimeAbout}>
+          Строй: <b>{state.regimeTitle}</b> <span className="muted">— {state.regimeAbout}</span>
         </p>
         {user && !own && <JoinButton tag={state.tag} invited={state.viewer.invited} applied={state.viewer.applied} />}
       </header>
@@ -77,6 +83,26 @@ export default async function StatePage({ params }: { params: Promise<{ tag: str
           )}
         </section>
       </div>
+
+      {state.buildings.length > 0 && (
+        <section className="panel space-y-3 p-5">
+          <h2 className="text-xl font-semibold">Постройки</h2>
+          <ul className="space-y-1 text-sm">
+            {state.buildings.map((building) => (
+              <li key={building.id} className="flex justify-between gap-3">
+                <span>
+                  {building.title}
+                  {building.name ? ` «${building.name}»` : ""}
+                </span>
+                <span className="muted">
+                  провинция {building.province}
+                  {building.at ? ` · ${building.at}` : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {state.viewer.role && <StateManage state={state} />}
 

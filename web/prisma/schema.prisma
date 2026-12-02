@@ -1178,11 +1178,18 @@ model State {
   treasuryVc Int     @default(0)
   /// Столица — точка в мире, куда граждане телепортируются по /state столица.
   capital   String?
+  /// Режим правления: MONARCHY, REPUBLIC, DICTATORSHIP, COMMUNE.
+  regime    String   @default("MONARCHY")
+  /// Когда строй меняли в последний раз; null — ещё ни разу, первая смена без ожидания.
+  regimeAt  DateTime?
+  /// Когда государство последний раз запускало ракету — от этого кулдаун.
+  missileAt DateTime?
   createdAt DateTime @default(now())
 
   members   StateMember[]
   invites   StateInvite[]
   events    StateEvent[]
+  buildings StateBuilding[]
 }
 
 model StateMember {
@@ -1254,4 +1261,57 @@ model StateEvent {
   createdAt DateTime @default(now())
 
   @@index([stateId, createdAt])
+}
+
+// ──────────────────────────── Карта провинций ──────────────────────────────
+
+/// Провинция — квадрат 256×256 блоков верхнего мира, (px, pz) — его номер.
+/// Владелец пересчитывается из влияния; строка появляется, когда в квадрат
+/// впервые зашёл чей-то гражданин.
+model Province {
+  id         String   @id @default(cuid())
+  px         Int
+  pz         Int
+  ownerId    String?
+  ownerSince DateTime?
+  updatedAt  DateTime @updatedAt
+
+  influence ProvinceInfluence[]
+
+  @@unique([px, pz])
+  @@index([ownerId])
+}
+
+/// Влияние государства в провинции. Очки выветриваются со временем: пересчёт
+/// при каждом обновлении, от updatedAt, — без заданий по расписанию.
+model ProvinceInfluence {
+  id         String   @id @default(cuid())
+  provinceId String
+  province   Province @relation(fields: [provinceId], references: [id], onDelete: Cascade)
+  stateId    String
+  points     Float    @default(0)
+  updatedAt  DateTime @default(now())
+
+  @@unique([provinceId, stateId])
+  @@index([stateId])
+}
+
+/// Постройка государства: настоящий блок-ядро в мире и запись здесь.
+model StateBuilding {
+  id         String   @id @default(cuid())
+  stateId    String
+  state      State    @relation(fields: [stateId], references: [id], onDelete: Cascade)
+  /// CITY, OUTPOST, MINE, FARM, PORT, SILO
+  kind       String
+  name       String   @default("")
+  px         Int
+  pz         Int
+  /// Координаты ядра в формате LocationCodec плагина.
+  location   String
+  createdAt  DateTime @default(now())
+  /// Когда собран урожай шахты или фермы.
+  harvestAt  DateTime @default(now())
+
+  @@index([stateId])
+  @@index([px, pz])
 }

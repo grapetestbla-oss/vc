@@ -8,13 +8,16 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Location;
 import org.bukkit.Sound;
+import org.bukkit.block.Block;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -26,7 +29,8 @@ import java.util.UUID;
  *
  * Правила здесь не живут: команда переводит слова игрока в действие, сайт
  * решает и отвечает текстом, команда его печатает. Сама команда решает только
- * то, что видно лишь в игре: чат, телепорт в столицу и её координаты.
+ * то, что видно лишь в игре: чат, телепорт в столицу и города, где поставить
+ * ядро постройки и как выглядит ракета.
  */
 public final class StateCommand implements CommandExecutor {
 
@@ -57,6 +61,8 @@ public final class StateCommand implements CommandExecutor {
         put("ally", "союз");
         put("break", "разрыв");
         put("motto", "девиз");
+        put("harvest", "сбор", "урожай");
+        put("regime", "режим", "строй");
     }
 
     private static void put(String action, String... words) {
@@ -98,6 +104,7 @@ public final class StateCommand implements CommandExecutor {
         String word = args[0].toLowerCase(Locale.ROOT);
         if (word.equals("помощь") || word.equals("help")) {
             player.sendMessage(messages.get("state.help"));
+            player.sendMessage(messages.get("map.help"));
             return true;
         }
         if (word.equals("чат") || word.equals("chat")) {
@@ -110,6 +117,19 @@ public final class StateCommand implements CommandExecutor {
             } else {
                 capital(player);
             }
+            return true;
+        }
+
+        if (word.equals("построить") || word.equals("build")) {
+            build(player, args);
+            return true;
+        }
+        if (word.equals("ракета") || word.equals("missile")) {
+            missile(player, args);
+            return true;
+        }
+        if (word.equals("город") || word.equals("city")) {
+            city(player, args.length > 1 ? String.join(" ", Arrays.copyOfRange(args, 1, args.length)) : "");
             return true;
         }
 
@@ -135,6 +155,7 @@ public final class StateCommand implements CommandExecutor {
                 body.put("amount", parse(rest));
             }
             case "motto" -> body.put("motto", String.join(" ", Arrays.copyOfRange(args, 1, args.length)));
+            case "regime" -> body.put("regime", first);
             case "disband" -> {
                 // Роспуск необратим: просим подтвердить словом, а не кликом.
                 if (!first.equalsIgnoreCase("подтверждаю") && !first.equalsIgnoreCase("confirm")) {
@@ -157,6 +178,11 @@ public final class StateCommand implements CommandExecutor {
     }
 
     private void send(Player player, String action, Map<String, Object> args) {
+        send(player, action, args, null);
+    }
+
+    /** onSuccess — то, что делается в мире только после «да» от сайта: ядро, ракета. */
+    private void send(Player player, String action, Map<String, Object> args, Runnable onSuccess) {
         plugin.api().onMain(plugin.api().post("/api/mc/states/action", Map.of(
                 "login", Accounts.name(player),
                 "action", action,
@@ -173,8 +199,90 @@ public final class StateCommand implements CommandExecutor {
                 player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BELL, 0.6f, 1.2f);
                 // Состав и отношения поменялись — метки и защита должны знать сразу.
                 plugin.states().refresh();
+                if (onSuccess != null) onSuccess.run();
             }
         });
+    }
+
+    /** Ядро встаёт в блок, где стоят ноги игрока: место должно быть пустым. */
+    private void build(Player player, String[] args) {
+        if (args.length < 2) {
+            player.sendMessage(messages.get("map.build-usage"));
+            return;
+        }
+        if (!player.getWorld().equals(plugin.map().overworld())) {
+            player.sendMessage(messages.get("map.overworld-only"));
+            return;
+        }
+        Block block = player.getLocation().getBlock();
+        if (!block.isEmpty() && !block.isReplaceable()) {
+            player.sendMessage(messages.get("map.build-blocked"));
+            return;
+        }
+        String name = args.length > 2 ? String.join(" ", Arrays.copyOfRange(args, 2, args.length)) : "";
+        Map<String, Object> body = new HashMap<>();
+        body.put("kind", args[1]);
+        body.put("name", name);
+        body.put("location", MapManager.encodeCore(block));
+        // Какой блок у ядра, знает сайт: плагин берёт его из свежей карты.
+        send(player, "build", body, () -> plugin.map().placeCore(block));
+    }
+
+    private void missile(Player player, String[] args) {
+        if (args.length < 3) {
+            player.sendMessage(messages.get("map.missile-usage"));
+            return;
+        }
+        int x;
+        int z;
+        try {
+            x = Integer.parseInt(args[1].trim());
+            z = Integer.parseInt(args[2].trim());
+        } catch (NumberFormatException e) {
+            player.sendMessage(messages.get("map.missile-usage"));
+            return;
+        }
+        send(player, "missile", Map.of("x", x, "z", z), () -> plugin.map().missileStrike(x, z));
+    }
+
+    /**
+     * Телепорт в свой город. С портом — ещё и в города союзников: порт и
+     * нужен, чтобы держать союз не на словах.
+     */
+    private void city(Player player, String wanted) {
+        StateManager.Member member = plugin.states().memberOf(player);
+        if (member == null) {
+            player.sendMessage(messages.get("state.none"));
+            return;
+        }
+        List<MapManager.Building> cities = new ArrayList<>(plugin.map().buildingsOf(member.state().id(), "CITY"));
+        if (!plugin.map().buildingsOf(member.state().id(), "PORT").isEmpty()) {
+            for (var relation : plugin.states().relationsOf(member.state())) {
+                if ("ALLY".equals(relation.getValue())) cities.addAll(plugin.map().buildingsOf(relation.getKey().id(), "CITY"));
+            }
+        }
+        if (cities.isEmpty()) {
+            player.sendMessage(messages.get("map.no-cities"));
+            return;
+        }
+        MapManager.Building target = null;
+        for (MapManager.Building city : cities) {
+            if (wanted.isBlank() ? cities.size() == 1 : city.name().equalsIgnoreCase(wanted.trim())) target = city;
+        }
+        if (target == null) {
+            StringBuilder list = new StringBuilder();
+            for (MapManager.Building city : cities) {
+                StateManager.State owner = plugin.states().byId(city.stateId());
+                if (!list.isEmpty()) list.append(", ");
+                list.append(city.name().isBlank() ? "(без названия)" : city.name());
+                if (owner != null && !owner.id().equals(member.state().id())) list.append(" [").append(owner.tag()).append("]");
+            }
+            player.sendMessage(messages.get("map.city-list", Map.of("cities", list.toString())));
+            return;
+        }
+        Location at = LocationCodec.decode(target.location());
+        if (at == null) return;
+        teleport(player, at.add(0.5, 1, 0.5));
     }
 
     private void info(Player player) {
@@ -222,13 +330,18 @@ public final class StateCommand implements CommandExecutor {
             player.sendMessage(messages.get("state.none"));
             return;
         }
-        if (plugin.jail().isJailed(player)) {
-            player.sendMessage(messages.get("state.capital-jail"));
-            return;
-        }
         Location target = LocationCodec.decode(member.state().capital());
         if (target == null) {
             player.sendMessage(messages.get("state.capital-none"));
+            return;
+        }
+        teleport(player, target);
+    }
+
+    /** Столица и города — один кулдаун: иначе прыгали бы между ними по кругу. */
+    private void teleport(Player player, Location target) {
+        if (plugin.jail().isJailed(player)) {
+            player.sendMessage(messages.get("state.capital-jail"));
             return;
         }
         long now = System.currentTimeMillis();
