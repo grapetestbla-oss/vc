@@ -20,8 +20,15 @@ type Gate = { enabled: boolean; blocked: boolean; staging: boolean; stagingBlock
  */
 let cached: { enabled: boolean; until: number } = { enabled: false, until: 0 };
 
+/**
+ * Спрашиваем свой же процесс по локальному адресу, а не по публичному домену:
+ * изнутри контейнера публичный адрес не всегда достижим, запрос падал, и
+ * заслонка молча открывалась — стенд был виден всем, а техработы не включались.
+ */
+const LOCAL = `http://127.0.0.1:${process.env.PORT ?? "3000"}`;
+
 async function gate(request: NextRequest): Promise<Gate | null> {
-  const url = new URL("/api/maintenance/gate", request.nextUrl.origin);
+  const url = new URL("/api/maintenance/gate", LOCAL);
 
   if (!STAGING && Date.now() < cached.until && !cached.enabled) return null;
 
@@ -69,12 +76,20 @@ export async function middleware(request: NextRequest) {
       });
     }
   } catch {
-    // Проверка не прошла — сайт продолжает работать, техработы не должны его ронять.
+    // Проверка не прошла. Боевой сайт продолжает работать — техработы не
+    // должны его ронять. А стенд закрывается: открытый всем по ошибке стенд
+    // хуже, чем закрытый на минуту для хозяина.
+    if (STAGING) {
+      return NextResponse.rewrite(new URL("/closed", request.nextUrl.origin), { request: { headers } });
+    }
   }
 
   return next();
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|fonts|partners).*)"],
+  // Картинки и шрифты из public — мимо заслонки: секретов в них нет, а
+  // оптимизатор картинок забирает их внутренним запросом без cookie, и на
+  // закрытом стенде вместо логотипа получал страницу «закрыто».
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|fonts|partners|.*\\.(?:png|jpg|jpeg|svg|webp|ico|txt|woff2)$).*)"],
 };
