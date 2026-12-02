@@ -34,6 +34,13 @@ const CUTS = {
   wipe: [[0.3, 5.2], [9.5, 15.2], [48.5, 52.5]],
   war: [[30.8, 36.2], [40.5, 45.2], [45, 48.7], [48.5, 52.5]],
 };
+/** Текст-крючок первых секунд каждой нарезки. *слово* — золотом. */
+const HOOKS = {
+  relics: "БУР *3×3*\nВ ВАНИЛЛЕ?!",
+  wipe: "НАШ СЕРВЕР\nЗАСЫПАЛО\n*СНЕГОМ* ❄",
+  war: "ОСНОВАЛ\nГОСУДАРСТВО —\nОБЪЯВИЛ *ВОЙНУ* ⚔",
+};
+
 const CUT = process.env.CUT ? CUTS[process.env.CUT] : null;
 if (process.env.CUT && !CUT) throw new Error(`Нет нарезки ${process.env.CUT}: ${Object.keys(CUTS).join(", ")}`);
 /** VERTICAL=1 — вертикальный 1080×1920 для TikTok и Reels из тех же сцен. */
@@ -87,12 +94,22 @@ async function main() {
     window.placeIcons();
   }, icons());
   await page.evaluate(() => document.fonts.ready);
+  const hook = CUT ? HOOKS[process.env.CUT] : null;
+  if (hook) await page.evaluate((text) => window.setHook(text), hook);
 
   // PREVIEW=1,7,12 — снять отдельные кадры в PNG вместо ролика: проверить
   // вёрстку сцен, не дожидаясь полутора тысяч кадров.
   if (process.env.PREVIEW) {
     for (const t of process.env.PREVIEW.split(",").map(Number)) {
-      await page.evaluate((time) => window.render(time), t);
+      // В нарезке PREVIEW — секунды от начала ролика, чтобы видеть крючок.
+      await page.evaluate(
+        ([time, withHook]) => {
+          window.render(time);
+          if (withHook) window.renderHook(time);
+        },
+        [CUT ? times[Math.min(times.length - 1, Math.round(t * FPS))] : t, Boolean(hook)],
+      );
+      if (CUT) await page.evaluate((elapsed) => window.renderHook(elapsed), t);
       await page.screenshot({ path: path.join(path.dirname(OUT), `preview-${t}.png`) });
     }
     await browser.close();
@@ -114,7 +131,13 @@ async function main() {
 
   const frames = times.length;
   for (let frame = 0; frame < frames; frame++) {
-    await page.evaluate((t) => window.render(t), times[frame]);
+    await page.evaluate(
+      ([t, elapsed, withHook]) => {
+        window.render(t);
+        if (withHook) window.renderHook(elapsed);
+      },
+      [times[frame], frame / FPS, Boolean(hook)],
+    );
     const shot = await page.screenshot({ type: "jpeg", quality: 92 });
     if (!ffmpeg.stdin.write(shot)) await new Promise((resolve) => ffmpeg.stdin.once("drain", resolve));
     if (frame % (FPS * 5) === 0) console.log(`кадр ${frame}/${frames}`);
