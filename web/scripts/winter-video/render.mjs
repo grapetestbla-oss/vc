@@ -3,6 +3,7 @@
  *
  *   node scripts/winter-video/render.mjs [куда.mp4]
  *   VERTICAL=1 node scripts/winter-video/render.mjs [куда.mp4]   — 1080×1920
+ *   VERTICAL=1 CUT=relics node scripts/winter-video/render.mjs   — короткая нарезка (relics, wipe, war)
  *
  * Браузер снимает страницу кадр за кадром: время задаём сами через render(t),
  * поэтому ролик выходит ровным при любой скорости машины, а не дёрганым, как
@@ -22,10 +23,23 @@ const { chromium } = require("playwright");
 const HERE = import.meta.dirname;
 const OUT = process.argv[2] ?? path.join(HERE, "winter-announce.mp4");
 const FPS = 30;
+
+/**
+ * Короткие нарезки для TikTok: куски общей ленты сцен встык, по 15–18 секунд,
+ * каждая открывается своим крючком. Время — в секундах ленты scene.html;
+ * края кусков совпадают с краями сцен, где у них и так затемнение.
+ */
+const CUTS = {
+  relics: [[15.5, 21.2], [21, 26.2], [48.5, 52.5]],
+  wipe: [[0.3, 5.2], [9.5, 15.2], [48.5, 52.5]],
+  war: [[30.8, 36.2], [40.5, 45.2], [45, 48.7], [48.5, 52.5]],
+};
+const CUT = process.env.CUT ? CUTS[process.env.CUT] : null;
+if (process.env.CUT && !CUT) throw new Error(`Нет нарезки ${process.env.CUT}: ${Object.keys(CUTS).join(", ")}`);
 /** VERTICAL=1 — вертикальный 1080×1920 для TikTok и Reels из тех же сцен. */
 const VERTICAL = Boolean(process.env.VERTICAL);
 const SIZE = VERTICAL ? { width: 1080, height: 1920 } : { width: 1920, height: 1080 };
-const DURATION = 52;
+const FULL = 52;
 const TMP = fs.mkdtempSync(path.join(process.env.TMPDIR ?? "/tmp", "vc-winter-"));
 
 function icons() {
@@ -53,7 +67,17 @@ function icons() {
 
 async function main() {
   const music = path.join(TMP, "music.wav");
-  execFileSync("python3", [path.join(HERE, "music.py"), music, String(DURATION)], { stdio: "inherit" });
+  // Кадры ленты: целиком или кусками нарезки.
+  const times = [];
+  for (const [from, to] of CUT ?? [[0, FULL]]) {
+    for (let t = from; t < to - 1e-6; t += 1 / FPS) times.push(t);
+  }
+  const duration = times.length / FPS;
+  execFileSync(
+    "python3",
+    [path.join(HERE, "music.py"), music, String(Math.ceil(duration) + 1), ...(CUT ? ["nointro"] : [])],
+    { stdio: "inherit" },
+  );
 
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: SIZE, deviceScaleFactor: 1 });
@@ -88,9 +112,9 @@ async function main() {
     { stdio: ["pipe", "inherit", "inherit"] },
   );
 
-  const frames = DURATION * FPS;
+  const frames = times.length;
   for (let frame = 0; frame < frames; frame++) {
-    await page.evaluate((t) => window.render(t), frame / FPS);
+    await page.evaluate((t) => window.render(t), times[frame]);
     const shot = await page.screenshot({ type: "jpeg", quality: 92 });
     if (!ffmpeg.stdin.write(shot)) await new Promise((resolve) => ffmpeg.stdin.once("drain", resolve));
     if (frame % (FPS * 5) === 0) console.log(`кадр ${frame}/${frames}`);
