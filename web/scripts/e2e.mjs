@@ -4371,6 +4371,21 @@ const run = async () => {
     await act(vlad, "donate", { amount: 15000 });
     await act(oleg, "donate", { amount: 15000 });
 
+    // Герб: щит из частей, сайт проверяет каждую.
+    const lion = { field: "#b02e26", pattern: "chevron", tincture: "#fed83d", charge: "🦁" };
+    const badEmblem = await act(vlad, "emblem", { emblem: { ...lion, charge: "<script>" } });
+    check("чужую фигуру на герб не поставить", badEmblem.json?.ok === false, badEmblem.json);
+    const badPattern = await act(vlad, "emblem", { emblem: { ...lion, pattern: "zigzag" } });
+    check("неизвестное деление щита не принимается", badPattern.json?.ok === false, badPattern.json);
+    const ivanEmblem = await act(ivan, "emblem", { emblem: lion });
+    check("герб меняет только правитель", ivanEmblem.json?.ok === false, ivanEmblem.json);
+    const emblem = await act(vlad, "emblem", { emblem: lion });
+    check("правитель утверждает герб", emblem.json?.ok === true, emblem.json);
+    const withEmblem = (await api("/api/map")).json?.states?.find((s) => s.tag === "ЗАП");
+    check("герб виден на карте", withEmblem?.emblem?.charge === "🦁" && withEmblem?.emblem?.pattern === "chevron", withEmblem);
+    const westWithEmblem = await (await fetch(BASE + "/states/" + encodeURIComponent("ЗАП"))).text();
+    check("и на странице государства", westWithEmblem.includes("Герб «Запад»"), null);
+
     const city = "world;100.0;64.0;100.0;0.0;0.0";
     const noPlace = await act(vlad, "build", { kind: "город" });
     check("строят только в игре, с точкой", noPlace.json?.ok === false, noPlace.json);
@@ -4496,6 +4511,16 @@ const run = async () => {
 
     await act(oleg, "disband");
     check("земля распущенного государства становится ничьей", owner(await publicMap(), 5, 5) === null, null);
+
+    // Война не зависит от численности: одиночка против одиночки.
+    await act(ivan, "leave");
+    const solo = await act(oleg, "create", { tag: "ОДН", name: "Одиночка", emblem: { field: "#1d1d21", pattern: "plain", tincture: "#f9fffe", charge: "🐺" } });
+    check("основано государство из одного человека — сразу с гербом", solo.json?.ok === true, solo.json);
+    const soloEmblem = (await api("/api/map")).json?.states?.find((s) => s.tag === "ОДН")?.emblem;
+    check("герб при основании сохранился", soloEmblem?.charge === "🐺", soloEmblem);
+    const soloWar = await act(vlad, "war", { tag: "ОДН" });
+    check("воевать можно даже вдвоём на два государства", soloWar.json?.ok === true, soloWar.json);
+    await act(oleg, "disband");
     await act(vlad, "disband");
   }
 

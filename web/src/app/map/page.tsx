@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import WorldMap from "@/components/WorldMap";
+import EmblemShield from "@/components/EmblemShield";
 import { BUILDINGS, HALF_LIFE_HOURS, mapState, MISSILE_COOLDOWN_MIN, MISSILE_PRICE, OWN_THRESHOLD, PROVINCE_SIZE, REGIMES } from "@/lib/map";
 
 export const dynamic = "force-dynamic";
@@ -46,7 +47,11 @@ export default async function MapPage() {
               {ranking.map((state, index) => (
                 <li key={state.id} className="panel flex items-center gap-3 px-4 py-3">
                   <span className="muted w-6 text-right">{index + 1}</span>
-                  <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: state.color }} />
+                  {state.emblem ? (
+                    <EmblemShield emblem={state.emblem} size={22} title={`Герб «${state.name}»`} />
+                  ) : (
+                    <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: state.color }} />
+                  )}
                   <Link href={`/states/${state.tag}`} className="min-w-0 flex-1 truncate font-semibold hover:underline">
                     {state.name} <span className="muted font-normal">[{state.tag}]</span>
                   </Link>

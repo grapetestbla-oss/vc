@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import EmblemEditor from "./EmblemEditor";
+import { DEFAULT_EMBLEM, type Emblem } from "@/lib/emblem";
 
 /**
  * Кнопки государства. Каждая шлёт одно действие на /api/states/action и
@@ -47,13 +49,14 @@ export function CreateStateForm({ priceVc, minLevel }: { priceVc: number; minLev
   const [name, setName] = useState("");
   const [color, setColor] = useState("#9fe3ff");
   const [motto, setMotto] = useState("");
+  const [emblem, setEmblem] = useState<Emblem>(DEFAULT_EMBLEM);
 
   return (
     <form
       className="panel grid gap-3 p-5 sm:grid-cols-2"
       onSubmit={async (event) => {
         event.preventDefault();
-        const ok = await act("create", { tag, name, color, motto });
+        const ok = await act("create", { tag, name, color, motto, emblem });
         if (ok) router.push(`/states/${tag.toUpperCase()}`);
       }}
     >
@@ -74,6 +77,10 @@ export function CreateStateForm({ priceVc, minLevel }: { priceVc: number; minLev
         <span className="eyebrow">Цвет</span>
         <input className="input mt-1 h-11" type="color" value={color} onChange={(e) => setColor(e.target.value)} />
       </label>
+      <div className="space-y-2 sm:col-span-2">
+        <span className="eyebrow">Герб</span>
+        <EmblemEditor value={emblem} onChange={setEmblem} />
+      </div>
       <div className="space-y-2 sm:col-span-2">
         <button className="btn" disabled={busy}>
           Основать за {priceVc.toLocaleString("ru")} VC
@@ -130,6 +137,7 @@ type Details = {
   others: { tag: string; name: string }[];
   viewer: { role: "RULER" | "MINISTER" | "CITIZEN" | null };
   regime: string;
+  emblem: Emblem | null;
 };
 
 // Список режимов дублирует REGIMES из lib/map.ts намеренно: тянуть серверный
@@ -147,6 +155,7 @@ export function StateManage({ state }: { state: Details }) {
   const [amount, setAmount] = useState(100);
   const [target, setTarget] = useState(state.others[0]?.tag ?? "");
   const [motto, setMotto] = useState(state.motto);
+  const [emblem, setEmblem] = useState<Emblem>(state.emblem ?? DEFAULT_EMBLEM);
   const role = state.viewer.role;
   const ruler = role === "RULER";
   const officer = ruler || role === "MINISTER";
@@ -337,6 +346,16 @@ export function StateManage({ state }: { state: Details }) {
           </div>
         )}
       </div>
+
+      {ruler && (
+        <div className="panel space-y-3 p-5">
+          <p className="eyebrow">Герб</p>
+          <EmblemEditor value={emblem} onChange={setEmblem} />
+          <button className="btn" disabled={busy} onClick={() => act("emblem", { emblem })}>
+            Утвердить герб
+          </button>
+        </div>
+      )}
 
       {!ruler && (
         <button className="btn-ghost" disabled={busy} onClick={() => act("leave", {}, `Покинуть «${state.name}»?`)}>

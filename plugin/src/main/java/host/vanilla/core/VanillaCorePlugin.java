@@ -40,6 +40,8 @@ import host.vanilla.core.season.DailyRestart;
 import host.vanilla.core.relics.Relics;
 import host.vanilla.core.states.MapManager;
 import host.vanilla.core.states.StateCommand;
+import host.vanilla.core.states.StateMenu;
+import host.vanilla.core.states.StructureBuilder;
 import host.vanilla.core.states.StateManager;
 import host.vanilla.core.season.PassCommand;
 import host.vanilla.core.shop.KitCommand;
@@ -104,6 +106,8 @@ public final class VanillaCorePlugin extends JavaPlugin {
     private Relics relics;
     private StateManager states;
     private MapManager map;
+    private StateMenu stateMenu;
+    private StructureBuilder structures;
     private DiceGame dice;
     private ShopManager shop;
     private HomesManager homes;
@@ -156,6 +160,8 @@ public final class VanillaCorePlugin extends JavaPlugin {
         relics = new Relics(this, messages);
         states = new StateManager(this, messages);
         map = new MapManager(this, messages);
+        stateMenu = new StateMenu(this);
+        structures = new StructureBuilder(this);
         dice = new DiceGame(this, messages);
         shop = new ShopManager(this);
         homes = new HomesManager(this);
@@ -211,6 +217,7 @@ public final class VanillaCorePlugin extends JavaPlugin {
         manager.registerEvents(relics, this);
         manager.registerEvents(states, this);
         manager.registerEvents(map, this);
+        manager.registerEvents(stateMenu, this);
         manager.registerEvents(new ReportMenuListener(this, reports), this);
         manager.registerEvents(new CosmeticListener(this, cosmetics), this);
         manager.registerEvents(new ShopListener(this, shopCommands, messages), this);
@@ -577,6 +584,7 @@ public final class VanillaCorePlugin extends JavaPlugin {
         passMenu.forget(player);
         states.forget(player);
         map.forget(player);
+        stateMenu.forget(player);
         homes.forget(player);
         checks.onQuit(player);
         esp.disable(player);
@@ -636,6 +644,8 @@ public final class VanillaCorePlugin extends JavaPlugin {
     public Relics relics() { return relics; }
     public StateManager states() { return states; }
     public MapManager map() { return map; }
+    public StateMenu stateMenu() { return stateMenu; }
+    public StructureBuilder structures() { return structures; }
     public SparkManager sparks() { return sparks; }
     public GiveawayNotifier giveaways() { return giveaways; }
     public JailJobs jailJobs() { return jailJobs; }

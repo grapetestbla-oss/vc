@@ -4,6 +4,7 @@ import { audit } from "./audit";
 import { applyTransaction, InsufficientFunds } from "./economy";
 import { levelFromPlaytime } from "./levels";
 import { escapeHtml, relayChatId, sendMessage } from "./telegram";
+import { parseEmblem, validateEmblem } from "./emblem";
 import { build, BUILDINGS, changeRegime, harvest, launchMissile, MapError, parseLocation, regimeOf } from "./map";
 
 function coords(location: string): string | null {
@@ -41,8 +42,6 @@ export function foundPriceVc(): number {
   return Number.isFinite(value) && value >= 0 ? value : 1000;
 }
 export const FOUND_MIN_LEVEL = 3;
-/** Воевать можно, только когда в обоих государствах хотя бы столько людей. */
-export const WAR_MIN_MEMBERS = 2;
 
 export class StateError extends Error {}
 
@@ -81,6 +80,7 @@ export async function listStates() {
         tag: state.tag,
         color: state.color,
         motto: state.motto,
+        emblem: parseEmblem(state.emblem),
         treasuryVc: state.treasuryVc,
         ruler: ruler?.user.login ?? null,
         members: state.members.length,
@@ -129,6 +129,7 @@ export async function stateDetails(tag: string, viewerId: string | null) {
     tag: state.tag,
     color: state.color,
     motto: state.motto,
+    emblem: parseEmblem(state.emblem),
     treasuryVc: state.treasuryVc,
     hasCapital: Boolean(state.capital),
     createdAt: state.createdAt,
@@ -310,6 +311,9 @@ async function run(me: Actor, action: string, args: Record<string, unknown>): Pr
       // От двух букв: «Юг» — законное название, а не опечатка.
       if (name.length < 2 || name.length > 24) throw new StateError("Название — от 2 до 24 символов");
       const color = COLOR_RE.test(text("color")) ? text("color") : "#9fe3ff";
+      // Герб при основании — по желанию: из игры государство создают без него.
+      const emblem = args.emblem ? validateEmblem(args.emblem) : null;
+      if (typeof emblem === "string") throw new StateError(emblem);
       const price = foundPriceVc();
 
       await db.$transaction(async (tx) => {
@@ -321,7 +325,7 @@ async function run(me: Actor, action: string, args: Record<string, unknown>): Pr
           await applyTransaction({ userId: me.id, type: "STATE", amount: -price, meta: { reason: "state_found", tag }, tx });
         }
         const state = await tx.state.create({
-          data: { name, nameKey: name.toLowerCase(), tag, color, motto: text("motto").slice(0, 80) },
+          data: { name, nameKey: name.toLowerCase(), tag, color, motto: text("motto").slice(0, 80), emblem: emblem ? JSON.stringify(emblem) : null },
         });
         await tx.stateMember.create({ data: { stateId: state.id, userId: me.id, role: "RULER" } });
         await tx.stateInvite.deleteMany({ where: { userId: me.id } });
@@ -517,6 +521,18 @@ async function run(me: Actor, action: string, args: Record<string, unknown>): Pr
       return "Девиз изменён";
     }
 
+    case "emblem": {
+      const member = await mine(me.id);
+      requireRole(member, ["RULER"], "Менять герб");
+      const emblem = validateEmblem(args.emblem);
+      if (typeof emblem === "string") throw new StateError(emblem);
+      await db.$transaction(async (tx) => {
+        await tx.state.update({ where: { id: member.stateId }, data: { emblem: JSON.stringify(emblem) } });
+        await event(tx, member.stateId, `${me.login} утвердил новый герб`);
+      });
+      return "Герб утверждён";
+    }
+
     case "capital": {
       const member = await mine(me.id);
       requireRole(member, ["RULER"], "Назначать столицу");
@@ -569,13 +585,8 @@ async function run(me: Actor, action: string, args: Record<string, unknown>): Pr
       requireRole(member, ["RULER"], "Объявлять войну");
       const enemy = await stateByTag(text("tag"));
       if (enemy.id === member.stateId) throw new StateError("Сами с собой не воюют");
-      const [ours, theirs] = await Promise.all([
-        db.stateMember.count({ where: { stateId: member.stateId } }),
-        db.stateMember.count({ where: { stateId: enemy.id } }),
-      ]);
-      if (ours < WAR_MIN_MEMBERS || theirs < WAR_MIN_MEMBERS) {
-        throw new StateError(`Война — только между государствами от ${WAR_MIN_MEMBERS} человек`);
-      }
+      // Воевать можно при любом составе: государство из одного человека — тоже
+      // держава на карте. От травли новичков защищает цена основания и уровень.
       const key = pair(member.stateId, enemy.id);
       const existing = await db.stateRelation.findUnique({ where: { aId_bId: { aId: key.aId, bId: key.bId } } });
       if (existing?.kind === "WAR") throw new StateError("Вы уже воюете");

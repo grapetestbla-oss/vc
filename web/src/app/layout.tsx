@@ -64,6 +64,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const winter = snow.depth > 0 || pass.enabled;
   const showPass = Date.now() < pass.endsAt;
 
+  // Пиксельная версия — только там, где её включили переменной (стенд tech).
+  const craft = process.env.SITE_THEME === "craft";
+
   const pathname = requestHeaders.get("x-pathname") ?? "/";
   const blocked =
     maintenance.enabled &&
@@ -73,7 +76,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html
       lang={lang}
-      className={`${inter.className}${winter ? " winter" : ""}`}
+      className={`${inter.className}${winter ? " winter" : ""}${craft ? " craft" : ""}`}
       data-snow={snow.phase}
       style={{ ["--snow" as string]: String(Math.max(snow.depth, pass.enabled ? 0.08 : 0).toFixed(3)) }}
     >

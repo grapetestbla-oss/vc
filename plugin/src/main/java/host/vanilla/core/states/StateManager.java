@@ -110,6 +110,10 @@ public final class StateManager implements Listener {
         return members.get(Accounts.name(player).toLowerCase(Locale.ROOT));
     }
 
+    public java.util.Collection<State> all() {
+        return states.values();
+    }
+
     public State byId(String id) {
         return states.get(id);
     }

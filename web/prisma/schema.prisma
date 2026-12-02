@@ -1178,6 +1178,8 @@ model State {
   treasuryVc Int     @default(0)
   /// Столица — точка в мире, куда граждане телепортируются по /state столица.
   capital   String?
+  /// Герб: JSON {field, pattern, tincture, charge} — см. src/lib/emblem.ts.
+  emblem    String?
   /// Режим правления: MONARCHY, REPUBLIC, DICTATORSHIP, COMMUNE.
   regime    String   @default("MONARCHY")
   /// Когда строй меняли в последний раз; null — ещё ни разу, первая смена без ожидания.

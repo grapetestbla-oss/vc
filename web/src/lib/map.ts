@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { db } from "./db";
+import { parseEmblem } from "./emblem";
 import { escapeHtml, relayChatId, sendMessage } from "./telegram";
 
 /**
@@ -300,17 +301,21 @@ export async function mapState(now = Date.now()) {
   const [provinces, states, buildings] = await Promise.all([
     db.province.findMany({ include: { influence: true } }),
     db.state.findMany({
-      select: { id: true, tag: true, name: true, color: true, regime: true, capital: true, _count: { select: { members: true } } },
+      select: { id: true, tag: true, name: true, color: true, regime: true, capital: true, emblem: true, _count: { select: { members: true } } },
     }),
     db.stateBuilding.findMany({ select: { id: true, stateId: true, kind: true, name: true, px: true, pz: true, location: true } }),
   ]);
   return {
     provinceSize: PROVINCE_SIZE,
+    // Каталог для меню в игре: цены и тексты живут здесь, плагин их только рисует.
+    catalog: Object.entries(BUILDINGS).map(([kind, value]) => ({ kind, ...value })),
+    regimes: Object.entries(REGIMES).map(([key, value]) => ({ key, title: value.title, alias: value.alias, about: value.about, buildDiscount: value.buildDiscount })),
     states: states.map((state) => ({
       id: state.id,
       tag: state.tag,
       name: state.name,
       color: state.color,
+      emblem: parseEmblem(state.emblem),
       regime: state.regime,
       regimeTitle: regimeOf(state.regime).title,
       members: state._count.members,

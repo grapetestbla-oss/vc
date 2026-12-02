@@ -25,6 +25,9 @@ services:
       # поисковики его не индексировать.
       SITE_URL: ${TECH_SITE_URL:-https://tech.vanillacraft.click}
       STAGING: "1"
+      # Пиксельная версия сайта обкатывается на стенде, боевой её не видит.
+      SITE_THEME: ${TECH_SITE_THEME-craft}
+      CRAFT_HERO_SKIN: ${CRAFT_HERO_SKIN:-rym6a}
       STAGING_LOGINS: ${STAGING_LOGINS:-rym6a}
       # Кассы на стенде выключены: там нечего оплачивать настоящими деньгами.
       FREEKASSA_MERCHANT_ID: ""

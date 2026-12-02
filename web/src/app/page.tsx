@@ -4,6 +4,8 @@ import Reveal from "@/components/Reveal";
 import CountUp from "@/components/CountUp";
 import { translate } from "@/lib/i18n";
 import { getLang } from "@/lib/i18n.server";
+import CraftHero from "@/components/CraftHero";
+import { CONFIG } from "@/lib/config";
 
 export const dynamic = "force-dynamic";
 
@@ -48,8 +50,11 @@ export default async function HomePage() {
     { label: t("Отрабатывают срок"), value: jailed },
   ];
 
+  const craft = process.env.SITE_THEME === "craft";
+
   return (
     <div className="space-y-24">
+      {craft && <CraftHero skin={process.env.CRAFT_HERO_SKIN || "rym6a"} ip={CONFIG.serverAddress} />}
       <section className="relative pt-10 md:pt-20">
         <p className="eyebrow fade-up">vanillacraft.click</p>
         <h1

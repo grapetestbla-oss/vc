@@ -59,11 +59,18 @@ public final class MapManager implements Listener {
 
     public record Building(String id, String stateId, String kind, String title, String name, String location, Material core) {}
 
+    /** Тип постройки из каталога сайта — для меню: цена, описание, слово для команды. */
+    public record Kind(String kind, String title, String alias, int price, Material core, String about) {}
+
+    public record Regime(String key, String title, String alias, String about) {}
+
     private final VanillaCorePlugin plugin;
     private final Messages messages;
 
     /** «мир;x;y;z» ядра → постройка. */
     private Map<String, Building> cores = new HashMap<>();
+    private List<Kind> catalog = new ArrayList<>();
+    private List<Regime> regimes = new ArrayList<>();
     /** «px:pz» → id государства-владельца. */
     private Map<String, String> owners = new HashMap<>();
     /** id постройки → голограмма над ней. */
@@ -100,6 +107,19 @@ public final class MapManager implements Listener {
 
     public static String provinceKey(double x, double z) {
         return Math.floorDiv((int) Math.floor(x), PROVINCE) + ":" + Math.floorDiv((int) Math.floor(z), PROVINCE);
+    }
+
+    public List<Kind> catalog() {
+        return catalog;
+    }
+
+    public List<Regime> regimes() {
+        return regimes;
+    }
+
+    /** Владелец провинции под точкой: id государства или null. */
+    public String ownerAt(Location location) {
+        return owners.get(provinceKey(location.getX(), location.getZ()));
     }
 
     public List<Building> buildingsOf(String stateId, String kind) {
@@ -146,6 +166,7 @@ public final class MapManager implements Listener {
                 if (at != null && at.isChunkLoaded() && at.getBlock().getType() == old.getValue().core()) {
                     at.getBlock().setType(Material.AIR);
                 }
+                if (at != null) plugin.structures().ruin(old.getValue().kind(), at);
             }
 
             Map<String, String> nextOwners = new HashMap<>();
@@ -155,6 +176,27 @@ public final class MapManager implements Listener {
                 if (province.get("ownerId").isJsonNull()) continue;
                 nextOwners.put(province.get("px").getAsInt() + ":" + province.get("pz").getAsInt(),
                         province.get("ownerId").getAsString());
+            }
+
+            if (response.has("catalog")) {
+                List<Kind> kinds = new ArrayList<>();
+                for (var element : response.getAsJsonArray("catalog")) {
+                    JsonObject entry = element.getAsJsonObject();
+                    Material core = Material.matchMaterial(entry.get("core").getAsString());
+                    kinds.add(new Kind(entry.get("kind").getAsString(), entry.get("title").getAsString(),
+                            entry.get("alias").getAsString(), entry.get("price").getAsInt(),
+                            core == null ? Material.LODESTONE : core, entry.get("about").getAsString()));
+                }
+                catalog = kinds;
+            }
+            if (response.has("regimes")) {
+                List<Regime> parsed = new ArrayList<>();
+                for (var element : response.getAsJsonArray("regimes")) {
+                    JsonObject entry = element.getAsJsonObject();
+                    parsed.add(new Regime(entry.get("key").getAsString(), entry.get("title").getAsString(),
+                            entry.get("alias").getAsString(), entry.get("about").getAsString()));
+                }
+                regimes = parsed;
             }
 
             cores = next;

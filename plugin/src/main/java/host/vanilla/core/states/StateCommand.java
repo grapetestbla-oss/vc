@@ -96,7 +96,11 @@ public final class StateCommand implements CommandExecutor {
             return true;
         }
 
-        if (args.length == 0 || args[0].equalsIgnoreCase("инфо") || args[0].equalsIgnoreCase("info")) {
+        if (args.length == 0 || args[0].equalsIgnoreCase("меню") || args[0].equalsIgnoreCase("menu")) {
+            plugin.stateMenu().open(player);
+            return true;
+        }
+        if (args[0].equalsIgnoreCase("инфо") || args[0].equalsIgnoreCase("info")) {
             info(player);
             return true;
         }
@@ -219,13 +223,30 @@ public final class StateCommand implements CommandExecutor {
             player.sendMessage(messages.get("map.build-blocked"));
             return;
         }
+        // Место проверяем до оплаты: отказ после списания из казны был бы
+        // самым обидным ответом в игре.
+        String kind = null;
+        for (MapManager.Kind entry : plugin.map().catalog()) {
+            if (entry.alias().equalsIgnoreCase(args[1]) || entry.kind().equalsIgnoreCase(args[1])) kind = entry.kind();
+        }
+        if (kind != null) {
+            String crowded = plugin.structures().checkSpace(kind, block.getLocation());
+            if (crowded != null) {
+                player.sendMessage(Component.text(crowded, NamedTextColor.RED));
+                return;
+            }
+        }
+        final String structure = kind;
         String name = args.length > 2 ? String.join(" ", Arrays.copyOfRange(args, 2, args.length)) : "";
         Map<String, Object> body = new HashMap<>();
         body.put("kind", args[1]);
         body.put("name", name);
         body.put("location", MapManager.encodeCore(block));
         // Какой блок у ядра, знает сайт: плагин берёт его из свежей карты.
-        send(player, "build", body, () -> plugin.map().placeCore(block));
+        send(player, "build", body, () -> {
+            plugin.map().placeCore(block);
+            if (structure != null) plugin.structures().build(structure, block.getLocation(), player);
+        });
     }
 
     private void missile(Player player, String[] args) {

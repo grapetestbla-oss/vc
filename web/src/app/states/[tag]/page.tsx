@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { currentUser } from "@/lib/session";
 import { membershipOf, ROLE_TITLE, stateDetails } from "@/lib/states";
 import { JoinButton, StateManage } from "@/components/StateControls";
+import EmblemShield from "@/components/EmblemShield";
 
 export const dynamic = "force-dynamic";
 
@@ -33,9 +34,12 @@ export default async function StatePage({ params }: { params: Promise<{ tag: str
           </Link>{" "}
           · основано {when(state.createdAt)}
         </p>
-        <h1 className="fade-up text-4xl font-bold tracking-tight md:text-5xl">
-          <span style={{ color: state.color }}>[{state.tag}]</span> {state.name}
-        </h1>
+        <div className="fade-up flex items-center gap-4">
+          {state.emblem && <EmblemShield emblem={state.emblem} size={64} title={`Герб «${state.name}»`} />}
+          <h1 className="text-4xl font-bold tracking-tight md:text-5xl">
+            <span style={{ color: state.color }}>[{state.tag}]</span> {state.name}
+          </h1>
+        </div>
         {state.motto && <p className="fade-up muted italic">«{state.motto}»</p>}
         <p className="fade-up text-sm">
           Граждан: {state.members.length} · казна {state.treasuryVc.toLocaleString("ru")} VC

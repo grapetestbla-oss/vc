@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { currentUser } from "@/lib/session";
 import { FOUND_MIN_LEVEL, foundPriceVc, listStates, membershipOf } from "@/lib/states";
 import { CreateStateForm, InviteRow } from "@/components/StateControls";
+import EmblemShield from "@/components/EmblemShield";
 
 export const dynamic = "force-dynamic";
 
@@ -69,7 +70,10 @@ export default async function StatesPage() {
                     [{state.tag}]
                   </span>
                 </div>
-                <h3 className="text-xl font-semibold">{state.name}</h3>
+                <div className="flex items-center gap-3">
+                  {state.emblem && <EmblemShield emblem={state.emblem} size={34} title={`Герб «${state.name}»`} />}
+                  <h3 className="text-xl font-semibold">{state.name}</h3>
+                </div>
                 {state.motto && <p className="muted text-sm italic">«{state.motto}»</p>}
                 <p className="text-sm">
                   Правитель: {state.ruler ?? "—"} · граждан: {state.members}
