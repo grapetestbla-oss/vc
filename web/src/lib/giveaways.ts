@@ -2,6 +2,8 @@ import { createHmac, randomBytes } from "node:crypto";
 import { db } from "./db";
 import { audit } from "./audit";
 import { grantTier } from "./pass";
+import { applyTransaction } from "./economy";
+import { grantPrivilege, PRIVILEGE_KEYS, type PrivilegeKey } from "./privileges";
 
 export class GiveawayError extends Error {}
 
@@ -10,6 +12,94 @@ export const GIVEAWAY_STATUS_LABEL: Record<string, string> = {
   finished: "Завершён",
   cancelled: "Отменён",
 };
+
+/**
+ * Призовое место (или группа мест «с 4 по 6»). Игровая часть — VC, привилегия,
+ * ступень пропуска — выдаётся сайтом при розыгрыше. manual — приз вне игры
+ * (нож в CS2, подписка): его выдаёт администратор, а победителю сразу
+ * открывается обращение, где договариваются о выдаче.
+ */
+export type Place = {
+  from: number;
+  to: number;
+  prize: string;
+  vc?: number;
+  privilege?: PrivilegeKey;
+  passTier?: number;
+  manual?: boolean;
+};
+
+/** Больше мест — уже не розыгрыш, а раздача: держим предел, чтобы не ошибиться в форме. */
+const MAX_PLACES = 50;
+
+/** Проверка мест: подряд с первого, без дыр и наложений, у каждого — приз. */
+export function validatePlaces(raw: unknown): Place[] {
+  if (!Array.isArray(raw) || raw.length === 0) throw new GiveawayError("Добавьте хотя бы одно призовое место");
+  const places: Place[] = raw.map((item) => {
+    const value = (item ?? {}) as Record<string, unknown>;
+    const place: Place = {
+      from: Math.trunc(Number(value.from)),
+      to: Math.trunc(Number(value.to ?? value.from)),
+      prize: String(value.prize ?? "").trim().slice(0, 120),
+    };
+    const vc = Math.trunc(Number(value.vc ?? 0));
+    if (vc) place.vc = vc;
+    if (value.privilege) place.privilege = String(value.privilege).toUpperCase() as PrivilegeKey;
+    const tier = Math.trunc(Number(value.passTier ?? 0));
+    if (tier) place.passTier = tier;
+    if (value.manual) place.manual = true;
+    return place;
+  });
+  places.sort((a, b) => a.from - b.from);
+  let next = 1;
+  for (const place of places) {
+    if (!Number.isFinite(place.from) || place.from !== next) {
+      throw new GiveawayError(`Места идут подряд с первого: ожидалось место ${next}`);
+    }
+    if (!Number.isFinite(place.to) || place.to < place.from) throw new GiveawayError(`Неверный диапазон мест ${place.from}–${place.to}`);
+    if (place.prize.length < 2) throw new GiveawayError(`Укажите приз для мест ${place.from}–${place.to}`);
+    if (place.vc !== undefined && (place.vc < 0 || place.vc > 1_000_000)) throw new GiveawayError("VC за место — от 0 до 1 000 000");
+    if (place.privilege && !PRIVILEGE_KEYS.includes(place.privilege)) throw new GiveawayError("Привилегия — HERO, PALADIN или KING");
+    if (place.passTier !== undefined && (place.passTier < 1 || place.passTier > 3)) throw new GiveawayError("Пропуск — ступень 1, 2 или 3");
+    if (!place.vc && !place.privilege && !place.passTier && !place.manual) {
+      throw new GiveawayError(`Места ${place.from}–${place.to}: укажите, что выдаёт сайт, или отметьте «выдаю руками»`);
+    }
+    next = place.to + 1;
+  }
+  if (next - 1 > MAX_PLACES) throw new GiveawayError(`Не больше ${MAX_PLACES} призовых мест`);
+  return places;
+}
+
+export function parsePlaces(raw: string | null | undefined): Place[] | null {
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw);
+    return Array.isArray(value) && value.length ? (value as Place[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function placeFor(places: Place[], n: number): Place | undefined {
+  return places.find((place) => n >= place.from && n <= place.to);
+}
+
+/** «1», «2–3» — подпись места на странице. */
+export function placeLabel(place: Place): string {
+  return place.from === place.to ? `${place.from}` : `${place.from}–${place.to}`;
+}
+
+/**
+ * Порядок участников для мест: HMAC сида по паре «розыгрыш:игрок». Сид
+ * публикуется после розыгрыша, и любой может пересчитать, кто какое место
+ * занял, — порядок записи в участники и прочие случайности ни при чём.
+ */
+export function placeOrder(seed: string, giveawayId: string, userIds: string[]): string[] {
+  return userIds
+    .map((userId) => ({ userId, key: createHmac("sha256", seed).update(`${giveawayId}:${userId}`).digest("hex") }))
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+    .map((row) => row.userId);
+}
 
 export function hoursOf(playtimeSec: number): number {
   return Math.floor((playtimeSec / 3600) * 10) / 10;
@@ -35,9 +125,12 @@ export async function createGiveaway(params: {
   requiredHours: number;
   endsAt: Date | null;
   passTier?: number | null;
+  places?: unknown;
 }) {
+  const places = params.places ? validatePlaces(params.places) : null;
   const title = params.title.trim().slice(0, 120);
-  const prize = params.prize.trim().slice(0, 200);
+  // С местами общий приз в карточке — главный: первое место.
+  const prize = (params.prize.trim() || places?.[0]?.prize || "").slice(0, 200);
   if (title.length < 3) throw new GiveawayError("Слишком короткое название");
   if (prize.length < 2) throw new GiveawayError("Укажите приз");
 
@@ -56,7 +149,8 @@ export async function createGiveaway(params: {
       description: params.description.trim().slice(0, 1000) || null,
       requiredHours: hours,
       endsAt: params.endsAt,
-      passTier: params.passTier && params.passTier >= 1 && params.passTier <= 3 ? params.passTier : null,
+      passTier: !places && params.passTier && params.passTier >= 1 && params.passTier <= 3 ? params.passTier : null,
+      places: places ? JSON.stringify(places) : null,
       createdById: params.adminId,
     },
   });
@@ -132,6 +226,9 @@ export async function drawGiveaway(params: { giveawayId: string; adminId: string
   if (eligible.length === 0) throw new GiveawayError("Нет участников, подходящих по условию");
 
   const seed = randomBytes(16).toString("hex");
+  const places = parsePlaces(giveaway.places);
+  if (places) return drawPlaces(giveaway, places, eligible.map((entry) => entry.userId), seed, params.adminId);
+
   const digest = createHmac("sha256", seed).update(giveaway.id).digest("hex");
   const index = parseInt(digest.slice(0, 12), 16) % eligible.length;
   const winner = eligible[index];
@@ -158,6 +255,94 @@ export async function drawGiveaway(params: { giveawayId: string; adminId: string
   });
 
   return finished;
+}
+
+/**
+ * Розыгрыш по местам. Сначала фиксируем итог одной транзакцией — места и сид,
+ * потом выдаём призы по одному: сбой выдачи одному победителю не должен
+ * отменять места остальных, а недовыданное видно в панели и выдаётся руками.
+ */
+async function drawPlaces(
+  giveaway: { id: string; title: string },
+  places: Place[],
+  eligibleIds: string[],
+  seed: string,
+  adminId: string,
+) {
+  const total = places[places.length - 1].to;
+  const order = placeOrder(seed, giveaway.id, eligibleIds).slice(0, total);
+
+  const finished = await db.$transaction(async (tx) => {
+    const updated = await tx.giveaway.updateMany({
+      where: { id: giveaway.id, status: "active" },
+      data: { status: "finished", winnerId: order[0], drawnAt: new Date(), drawSeed: seed, drawnFrom: eligibleIds.length },
+    });
+    // Две вкладки панели нажали «разыграть» разом — второй розыгрыш не нужен.
+    if (updated.count === 0) throw new GiveawayError("Розыгрыш уже завершён");
+    for (const [index, userId] of order.entries()) {
+      const place = placeFor(places, index + 1)!;
+      await tx.giveawayWinner.create({ data: { giveawayId: giveaway.id, place: index + 1, userId, prize: place.prize } });
+    }
+    return tx.giveaway.findUniqueOrThrow({ where: { id: giveaway.id }, include: { winner: { select: { login: true } } } });
+  });
+
+  for (const [index, userId] of order.entries()) {
+    const n = index + 1;
+    const place = placeFor(places, n)!;
+    const source = `giveaway:${giveaway.id}:${n}`;
+    try {
+      if (place.vc) {
+        await applyTransaction({ userId, type: "GIVEAWAY", amount: place.vc, meta: { giveawayId: giveaway.id, place: n } });
+      }
+      if (place.privilege) await grantPrivilege(userId, place.privilege, source);
+      if (place.passTier) await grantTier(userId, place.passTier, source);
+      let ticketId: string | null = null;
+      if (place.manual) {
+        // Обращение открываем от имени администрации: победитель видит его в
+        // «Поддержке» и отвечает там же — контакты не теряются в личках.
+        const ticket = await db.ticket.create({
+          data: {
+            userId,
+            subject: `Приз: ${n} место в «${giveaway.title}»`,
+            status: "answered",
+            messages: {
+              create: {
+                authorId: adminId,
+                fromStaff: true,
+                text: `Поздравляем! Вы заняли ${n} место в розыгрыше «${giveaway.title}». Ваш приз: ${place.prize}.\n\nОтветьте здесь, куда его передать: для предметов Steam — ссылку на обмен (Steam → Инвентарь → Предложения обмена → «Кто может отправлять мне предложения»), для подписок — логин аккаунта или как удобнее связаться. Приз выдаёт администрация вручную.`,
+              },
+            },
+          },
+        });
+        ticketId = ticket.id;
+      }
+      await db.giveawayWinner.update({
+        where: { giveawayId_place: { giveawayId: giveaway.id, place: n } },
+        data: { ticketId, handedOut: !place.manual, handedAt: place.manual ? null : new Date() },
+      });
+    } catch (error) {
+      // Остаётся «не выдано» — администратор увидит это в панели.
+      console.error(`Приз ${n} места розыгрыша ${giveaway.id} не выдан`, error);
+    }
+  }
+
+  await audit({
+    actorId: adminId,
+    action: "admin.giveaway.draw",
+    targetUserId: order[0],
+    meta: { giveawayId: giveaway.id, seed, participants: eligibleIds.length, places: order.length },
+  });
+  return { ...finished, places: order.length };
+}
+
+/** Администратор отметил, что приз вне игры выдан. */
+export async function markHandedOut(params: { giveawayId: string; place: number; adminId: string }) {
+  const updated = await db.giveawayWinner.updateMany({
+    where: { giveawayId: params.giveawayId, place: params.place, handedOut: false },
+    data: { handedOut: true, handedAt: new Date() },
+  });
+  if (updated.count === 0) throw new GiveawayError("Приз уже отмечен выданным или места нет");
+  await audit({ actorId: params.adminId, action: "admin.giveaway.handout", meta: { giveawayId: params.giveawayId, place: params.place } });
 }
 
 export async function cancelGiveaway(params: { giveawayId: string; adminId: string }) {

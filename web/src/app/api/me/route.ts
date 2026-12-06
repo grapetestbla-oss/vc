@@ -16,6 +16,7 @@ export async function GET() {
     id: user.id,
     login: user.login,
     balanceVc: user.balanceVc,
+    privilege: user.privilege,
     level: levelFromPlaytime(user.playtimeSec),
     playtimeSec: user.playtimeSec,
     adminLevel: user.adminLevel,

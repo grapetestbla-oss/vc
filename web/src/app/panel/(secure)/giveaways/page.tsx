@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { requirePanel } from "@/lib/panel";
-import { GIVEAWAY_STATUS_LABEL, hoursOf } from "@/lib/giveaways";
-import { GiveawayActions, GiveawayForm } from "@/components/GiveawayAdmin";
+import { GIVEAWAY_STATUS_LABEL, hoursOf, parsePlaces, placeLabel } from "@/lib/giveaways";
+import { GiveawayActions, GiveawayForm, HandOutButton } from "@/components/GiveawayAdmin";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +15,7 @@ export default async function PanelGiveawaysPage() {
     take: 20,
     include: {
       winner: { select: { login: true } },
+      winners: { orderBy: { place: "asc" }, include: { user: { select: { login: true } } } },
       entries: {
         orderBy: { createdAt: "asc" },
         include: { user: { select: { login: true, playtimeSec: true } } },
@@ -73,7 +74,46 @@ export default async function PanelGiveawaysPage() {
               {giveaway.entries.length}, подходят по условию {eligible}
             </p>
 
-            {giveaway.winner && (
+            {parsePlaces(giveaway.places) && giveaway.winners.length === 0 && (
+              <ul className="mt-2 space-y-0.5 text-sm">
+                {parsePlaces(giveaway.places)!.map((place) => (
+                  <li key={place.from}>
+                    <b>{placeLabel(place)}</b> — {place.prize}
+                    {place.manual && <span className="muted"> · руками</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {giveaway.winners.length > 0 && (
+              <table className="mt-3 w-full text-sm">
+                <tbody>
+                  {giveaway.winners.map((row) => (
+                    <tr key={row.id} className="border-t" style={{ borderColor: "var(--border)" }}>
+                      <td className="py-1 pr-2 font-semibold">{row.place}</td>
+                      <td className="pr-2">{row.user.login}</td>
+                      <td className="muted pr-2">{row.prize}</td>
+                      <td className="text-right">
+                        {row.handedOut ? (
+                          <span style={{ color: "var(--mint)" }}>выдано</span>
+                        ) : (
+                          <span className="inline-flex items-center gap-2">
+                            {row.ticketId && (
+                              <Link href="/panel/tickets" className="underline">
+                                обращение
+                              </Link>
+                            )}
+                            <HandOutButton giveawayId={giveaway.id} place={row.place} />
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+
+            {giveaway.winner && giveaway.winners.length === 0 && (
               <p className="mt-2 text-sm" style={{ color: "var(--gold)" }}>
                 Победитель: {giveaway.winner.login} (из {giveaway.drawnFrom ?? 0} участников)
               </p>

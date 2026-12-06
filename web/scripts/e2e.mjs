@@ -1869,6 +1869,78 @@ const run = async () => {
   });
   check("розыгрыш отменяется", cancelled.json?.status === "cancelled", cancelled.json);
 
+  {
+    console.log("— Розыгрыш по местам —");
+    const panelGiveaway = (body) => api("/api/panel/giveaway", { method: "POST", cookie: steve.session, body });
+    const places = [
+      { from: 1, to: 1, prize: "Нож в CS2", manual: true },
+      { from: 2, to: 3, prize: "Отряд в Fortnite", manual: true },
+      { from: 4, to: 6, prize: "5000 VC + King", vc: 5000, privilege: "KING" },
+      { from: 7, to: 10, prize: "2500 VC + Hero", vc: 2500, privilege: "HERO" },
+      { from: 11, to: 15, prize: "Золотой пропуск + 1000 VC", vc: 1000, passTier: 3 },
+    ];
+    const gap = await panelGiveaway({ action: "create", title: "Дырявый", requiredHours: 0, places: [places[0], places[2]] });
+    check("места без пропусков: дыра в нумерации отклоняется", gap.status === 400 && gap.json?.error?.includes("место 2"), gap.json);
+    const nothing = await panelGiveaway({ action: "create", title: "Пустой", requiredHours: 0, places: [{ from: 1, to: 1, prize: "Что-то" }] });
+    check("место без выдачи и без «руками» отклоняется", nothing.status === 400, nothing.json);
+    const badPrivilege = await panelGiveaway({ action: "create", title: "Кривой", requiredHours: 0, places: [{ from: 1, to: 1, prize: "Бог", privilege: "GOD" }] });
+    check("неизвестная привилегия отклоняется", badPrivilege.status === 400, badPrivilege.json);
+
+    const big = await panelGiveaway({ action: "create", title: "Большой розыгрыш", requiredHours: 0, places });
+    check("розыгрыш по местам создан", big.json?.ok === true, big.json);
+    const bigId = big.json?.giveawayId;
+    const before = await (await fetch(BASE + "/giveaways")).text();
+    check("на странице видны призовые места", before.includes("Нож в CS2") && before.includes("2–3") && before.includes("Золотой пропуск + 1000 VC"), null);
+
+    // Шестнадцать участников на пятнадцать мест: один уходит без приза.
+    const players = [];
+    for (let i = 1; i <= 16; i++) {
+      const who = await register(`Prize${String(i).padStart(2, "0")}`);
+      const me = (await api("/api/me", { cookie: who.session })).json;
+      players.push({ ...who, id: me.id, login: me.login });
+      await api("/api/giveaways", { method: "POST", cookie: who.session, body: { giveawayId: bigId } });
+    }
+    const drawn = await panelGiveaway({ action: "draw", giveawayId: bigId });
+    check("разыграно пятнадцать мест из шестнадцати", drawn.json?.places === 15 && drawn.json?.participants === 16, drawn.json);
+
+    // Места пересчитываются по опубликованному сиду — так может проверить любой.
+    const { createHmac } = await import("node:crypto");
+    const order = players
+      .map((p) => ({ p, key: createHmac("sha256", drawn.json.seed).update(`${bigId}:${p.id}`).digest("hex") }))
+      .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+      .map((row) => row.p);
+    const after = await (await fetch(BASE + "/giveaways")).text();
+    check("первое место по сиду совпадает с итогом", drawn.json?.winner === order[0].login, { winner: drawn.json?.winner, expected: order[0].login });
+    check("на странице опубликованы все пятнадцать победителей", order.slice(0, 15).every((p) => after.includes(p.login)), null);
+    check("шестнадцатый остался без приза", !after.includes(order[15].login), order[15].login);
+
+    const fourth = (await api("/api/me", { cookie: order[3].session })).json;
+    check("4 место: 5000 VC пришли сами", fourth.balanceVc === 5000, fourth.balanceVc);
+    check("4 место: King выдан сам", fourth.privilege === "KING", fourth.privilege);
+    const seventh = (await api("/api/me", { cookie: order[6].session })).json;
+    check("7 место: 2500 VC и Hero", seventh.balanceVc === 2500 && seventh.privilege === "HERO", seventh);
+    const eleventh = (await api("/api/me", { cookie: order[10].session })).json;
+    check("11 место: 1000 VC", eleventh.balanceVc === 1000, eleventh.balanceVc);
+    const eleventhPass = (await api("/api/pass", { cookie: order[10].session })).json;
+    check("11 место: золотой пропуск выдан сам", eleventhPass?.premiumTier === 3 || eleventhPass?.state?.premiumTier === 3, eleventhPass?.premiumTier ?? eleventhPass?.state?.premiumTier);
+    const loser = (await api("/api/me", { cookie: order[15].session })).json;
+    check("шестнадцатому ничего не начислено", loser.balanceVc === 0 && !loser.privilege, loser);
+
+    const firstTickets = await (await fetch(BASE + "/tickets", { headers: { Cookie: order[0].session } })).text();
+    check("победителю за нож открыто обращение о выдаче", firstTickets.includes("Приз: 1 место"), null);
+    const fourthTickets = await (await fetch(BASE + "/tickets", { headers: { Cookie: order[3].session } })).text();
+    check("за игровой приз обращение не открывается", !fourthTickets.includes("Приз: 4 место"), null);
+
+    const playerHandout = await api("/api/panel/giveaway", { method: "POST", cookie: order[0].session, body: { action: "handout", giveawayId: bigId, place: 1 } });
+    check("игрок сам себе приз выданным не отметит", playerHandout.status === 403, playerHandout.status);
+    const handout = await panelGiveaway({ action: "handout", giveawayId: bigId, place: 1 });
+    check("администратор отмечает нож выданным", handout.json?.ok === true, handout.json);
+    const handoutTwice = await panelGiveaway({ action: "handout", giveawayId: bigId, place: 1 });
+    check("дважды отметить нельзя", handoutTwice.status === 400, handoutTwice.json);
+    const autoHandout = await panelGiveaway({ action: "handout", giveawayId: bigId, place: 4 });
+    check("игровой приз уже отмечен выданным сам", autoHandout.status === 400, autoHandout.json);
+  }
+
   console.log("— Кости на сервере —");
   const diceNoToken = await api("/api/mc/dice", {
     method: "POST",

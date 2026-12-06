@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { currentUser } from "@/lib/session";
-import { activeGiveaways, hoursOf, GIVEAWAY_STATUS_LABEL } from "@/lib/giveaways";
+import { activeGiveaways, hoursOf, GIVEAWAY_STATUS_LABEL, parsePlaces, placeLabel } from "@/lib/giveaways";
 import GiveawayJoin from "@/components/GiveawayJoin";
 import Reveal from "@/components/Reveal";
 import { translator } from "@/lib/i18n.server";
@@ -20,7 +20,10 @@ export default async function GiveawaysPage() {
       where: { status: "finished" },
       orderBy: { drawnAt: "desc" },
       take: 10,
-      include: { winner: { select: { login: true } } },
+      include: {
+        winner: { select: { login: true } },
+        winners: { orderBy: { place: "asc" }, include: { user: { select: { login: true } } } },
+      },
     }),
     user
       ? db.giveawayEntry.findMany({ where: { userId: user.id }, select: { giveawayId: true } })
@@ -61,9 +64,24 @@ export default async function GiveawaysPage() {
               )}
             </div>
 
-            <p className="mt-3 text-lg font-semibold" style={{ color: "var(--gold)" }}>
-              {giveaway.prize}
-            </p>
+            {parsePlaces(giveaway.places) ? (
+              <ol className="mt-3 space-y-1">
+                {parsePlaces(giveaway.places)!.map((place) => (
+                  <li key={place.from} className="flex gap-3">
+                    <span className="w-14 shrink-0 font-semibold" style={{ color: place.from === 1 ? "var(--gold)" : undefined }}>
+                      {placeLabel(place)} {t("место")}
+                    </span>
+                    <span className={place.from === 1 ? "text-lg font-semibold" : ""} style={{ color: place.from === 1 ? "var(--gold)" : undefined }}>
+                      {place.prize}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="mt-3 text-lg font-semibold" style={{ color: "var(--gold)" }}>
+                {giveaway.prize}
+              </p>
+            )}
             {giveaway.description && (
               <p className="muted mt-2 whitespace-pre-wrap text-sm">{giveaway.description}</p>
             )}
@@ -100,12 +118,22 @@ export default async function GiveawaysPage() {
                 >
                   <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                     <span className="font-medium">{giveaway.title}</span>
-                    <span style={{ color: "var(--gold)" }}>{giveaway.winner?.login ?? "—"}</span>
+                    {giveaway.winners.length === 0 && <span style={{ color: "var(--gold)" }}>{giveaway.winner?.login ?? "—"}</span>}
                     <span className="muted">{t(GIVEAWAY_STATUS_LABEL[giveaway.status])}</span>
                     <span className="muted ml-auto text-xs">
                       {giveaway.drawnAt?.toLocaleString("ru")}
                     </span>
                   </div>
+                  {giveaway.winners.length > 0 && (
+                    <ol className="mt-2 grid gap-x-6 gap-y-0.5 sm:grid-cols-2">
+                      {giveaway.winners.map((row) => (
+                        <li key={row.id}>
+                          <b>{row.place}.</b> <span style={{ color: row.place === 1 ? "var(--gold)" : undefined }}>{row.user.login}</span>{" "}
+                          <span className="muted">— {row.prize}</span>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
                   <div className="muted mt-1 break-all font-mono text-xs">
                     {t("приз:")} {giveaway.prize} ·{" "}
                     {t("участников: {n}", { n: giveaway.drawnFrom ?? 0 })} · {t("сид:")}{" "}

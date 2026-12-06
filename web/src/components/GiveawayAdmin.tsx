@@ -3,9 +3,82 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
+type PlaceRow = { from: number; to: number; prize: string; vc: number; privilege: string; passTier: number; manual: boolean };
+
+const EMPTY_ROW: PlaceRow = { from: 1, to: 1, prize: "", vc: 0, privilege: "", passTier: 0, manual: false };
+
+/**
+ * Готовая раскладка большого розыгрыша — чтобы не набирать пятнадцать мест
+ * руками. Её можно поправить в таблице перед созданием.
+ */
+const BIG_PRESET: PlaceRow[] = [
+  { from: 1, to: 1, prize: "Нож в CS2", vc: 0, privilege: "", passTier: 0, manual: true },
+  { from: 2, to: 3, prize: "Отряд в Fortnite (Fortnite Crew)", vc: 0, privilege: "", passTier: 0, manual: true },
+  { from: 4, to: 6, prize: "5000 VC + King", vc: 5000, privilege: "KING", passTier: 0, manual: false },
+  { from: 7, to: 10, prize: "2500 VC + Hero", vc: 2500, privilege: "HERO", passTier: 0, manual: false },
+  { from: 11, to: 15, prize: "Золотой пропуск + 1000 VC", vc: 1000, privilege: "", passTier: 3, manual: false },
+];
+
+/** Таблица призовых мест: диапазон, название и что из этого сайт выдаёт сам. */
+function PlacesEditor({ rows, onChange }: { rows: PlaceRow[]; onChange: (rows: PlaceRow[]) => void }) {
+  const set = (index: number, patch: Partial<PlaceRow>) => onChange(rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  return (
+    <div className="space-y-2">
+      {rows.map((row, index) => (
+        <div key={index} className="grid grid-cols-2 gap-2 rounded-lg border p-2 sm:grid-cols-[4rem_4rem_1fr_6rem_7rem_8rem_auto_auto]" style={{ borderColor: "var(--border)" }}>
+          <input className="input" type="number" min={1} value={row.from} title="С места" onChange={(e) => set(index, { from: Number(e.target.value) })} />
+          <input className="input" type="number" min={1} value={row.to} title="По место" onChange={(e) => set(index, { to: Number(e.target.value) })} />
+          <input className="input col-span-2 sm:col-span-1" value={row.prize} placeholder="Приз" onChange={(e) => set(index, { prize: e.target.value })} />
+          <input className="input" type="number" min={0} value={row.vc} title="VC — выдаст сайт" onChange={(e) => set(index, { vc: Number(e.target.value) })} />
+          <select className="input" value={row.privilege} onChange={(e) => set(index, { privilege: e.target.value })}>
+            <option value="">без привилегии</option>
+            <option value="HERO">Hero</option>
+            <option value="PALADIN">Paladin</option>
+            <option value="KING">King</option>
+          </select>
+          <select className="input" value={row.passTier} onChange={(e) => set(index, { passTier: Number(e.target.value) })}>
+            <option value={0}>без пропуска</option>
+            <option value={1}>бронзовый</option>
+            <option value={2}>серебряный</option>
+            <option value={3}>золотой</option>
+          </select>
+          <label className="flex items-center gap-1 text-xs">
+            <input type="checkbox" checked={row.manual} onChange={(e) => set(index, { manual: e.target.checked })} />
+            руками
+          </label>
+          <button type="button" className="btn-ghost px-2" onClick={() => onChange(rows.filter((_, i) => i !== index))}>
+            ✕
+          </button>
+        </div>
+      ))}
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          className="btn-ghost text-sm"
+          onClick={() => {
+            const last = rows[rows.length - 1];
+            const from = last ? last.to + 1 : 1;
+            onChange([...rows, { ...EMPTY_ROW, from, to: from }]);
+          }}
+        >
+          + Место
+        </button>
+        <button type="button" className="btn-ghost text-sm" onClick={() => onChange(BIG_PRESET)}>
+          Раскладка: нож · Fortnite · King · Hero · пропуск
+        </button>
+      </div>
+      <p className="muted text-xs">
+        VC, привилегию и пропуск сайт выдаёт сам при розыгрыше. «Руками» — приз вне игры: победителю откроется обращение
+        в поддержке, где он оставит, куда передать приз.
+      </p>
+    </div>
+  );
+}
+
 /** Создание розыгрыша: название, приз, условие по часам и срок приёма заявок. */
 export function GiveawayForm() {
   const router = useRouter();
+  const [rows, setRows] = useState<PlaceRow[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [ok, setOk] = useState(false);
@@ -30,6 +103,7 @@ export function GiveawayForm() {
             requiredHours: Number(data.get("hours") || 0),
             endsAt: data.get("endsAt") || null,
             passTier: Number(data.get("passTier") || 0) || null,
+            places: rows.length ? rows : undefined,
           }),
         });
         const result = await response.json();
@@ -38,6 +112,7 @@ export function GiveawayForm() {
         setMessage(response.ok ? "Розыгрыш создан" : (result.error ?? "Ошибка"));
         if (response.ok) {
           form.reset();
+          setRows([]);
           router.refresh();
         }
       }}
@@ -49,7 +124,7 @@ export function GiveawayForm() {
         </label>
         <label className="block">
           <span className="eyebrow">Приз</span>
-          <input name="prize" className="input mt-1 w-full" placeholder="5000 VC и легендарный кейс" required />
+          <input name="prize" className="input mt-1 w-full" placeholder="5000 VC и легендарный кейс" required={rows.length === 0} />
         </label>
         <label className="block">
           <span className="eyebrow">Нужно часов на сервере</span>
@@ -68,6 +143,13 @@ export function GiveawayForm() {
           <span className="eyebrow">Приём заявок до — необязательно</span>
           <input name="endsAt" type="datetime-local" className="input mt-1 w-full" />
         </label>
+      </div>
+
+      <div>
+        <span className="eyebrow">Призовые места — если победителей несколько</span>
+        <div className="mt-2">
+          <PlacesEditor rows={rows} onChange={setRows} />
+        </div>
       </div>
 
       <label className="block">
@@ -120,7 +202,9 @@ export function GiveawayActions({ giveawayId }: { giveawayId: string }) {
     setMessage(
       response.ok
         ? action === "draw"
-          ? `Победитель: ${data.winner} (из ${data.participants})`
+          ? data.places > 1
+            ? `Разыграно мест: ${data.places} (из ${data.participants})`
+            : `Победитель: ${data.winner} (из ${data.participants})`
           : "Розыгрыш отменён"
         : (data.error ?? "Ошибка"),
     );
@@ -137,5 +221,30 @@ export function GiveawayActions({ giveawayId }: { giveawayId: string }) {
       </button>
       {message && <span className="muted text-sm">{message}</span>}
     </div>
+  );
+}
+
+/** Отметка «приз выдан» для призов вне игры. */
+export function HandOutButton({ giveawayId, place }: { giveawayId: string; place: number }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      className="btn-ghost px-2 py-0.5 text-xs"
+      disabled={busy}
+      onClick={async () => {
+        if (!window.confirm(`Приз за ${place} место выдан?`)) return;
+        setBusy(true);
+        await fetch("/api/panel/giveaway", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "handout", giveawayId, place }),
+        });
+        setBusy(false);
+        router.refresh();
+      }}
+    >
+      Выдано
+    </button>
   );
 }

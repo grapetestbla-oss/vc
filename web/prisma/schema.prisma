@@ -89,6 +89,7 @@ model User {
   liveBets             LiveBet[]
   tickets              Ticket[]
   giveawayEntries      GiveawayEntry[]
+  giveawayPlaces GiveawayWinner[] @relation("GiveawayPlace")
   caseTickets          CaseTicket[]
   questProgress        QuestProgress[]
   passProgress         PassProgress[]
@@ -230,6 +231,7 @@ enum TxType {
   ADMIN_ADJUST
   PASS
   STATE
+  GIVEAWAY
 }
 
 model Transaction {
@@ -390,6 +392,9 @@ model Giveaway {
   /// Приз-ступень зимнего пропуска (1 бронза, 2 серебро, 3 золото): выдаётся
   /// победителю сам при розыгрыше. Пусто — приз выдают руками, как раньше.
   passTier      Int?
+  /// Призовые места: JSON [{from, to, prize, vc, privilege, passTier, manual}].
+  /// Пусто — старый розыгрыш с одним победителем и призом из поля prize.
+  places        String?
   /// active — идёт, finished — победитель определён, cancelled — отменён
   status        String  @default("active")
 
@@ -407,8 +412,30 @@ model Giveaway {
   drawnFrom Int?
 
   entries GiveawayEntry[]
+  winners GiveawayWinner[]
 
   @@index([status, startsAt])
+}
+
+/// Победитель призового места. Строка — и итог розыгрыша, и отметка о выдаче:
+/// VC, привилегию и пропуск сайт выдаёт сам, вещи вне игры — администратор.
+model GiveawayWinner {
+  id         String    @id @default(cuid())
+  giveawayId String
+  giveaway   Giveaway  @relation(fields: [giveawayId], references: [id], onDelete: Cascade)
+  place      Int
+  userId     String
+  user       User      @relation("GiveawayPlace", fields: [userId], references: [id], onDelete: Cascade)
+  prize      String
+  /// Выдано: сразу при розыгрыше для игровых призов, руками — для остальных.
+  handedOut  Boolean   @default(false)
+  handedAt   DateTime?
+  /// Обращение в поддержку, где договариваются о выдаче приза вне игры.
+  ticketId   String?
+
+  @@unique([giveawayId, place])
+  @@unique([giveawayId, userId])
+  @@index([userId])
 }
 
 model GiveawayEntry {
