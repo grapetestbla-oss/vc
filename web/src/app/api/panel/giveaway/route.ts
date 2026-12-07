@@ -1,5 +1,6 @@
 import { requirePanel } from "@/lib/panel";
-import { cancelGiveaway, createGiveaway, drawGiveaway, GiveawayError, markHandedOut } from "@/lib/giveaways";
+import { cancelGiveaway, createGiveaway, GiveawayError, markHandedOut } from "@/lib/giveaways";
+import { drawAny, publishPosts } from "@/lib/tggiveaway";
 
 /** Управление розыгрышами. Только чиф-администратор. */
 export async function POST(request: Request) {
@@ -7,7 +8,10 @@ export async function POST(request: Request) {
   if (!admin) return Response.json({ error: "forbidden" }, { status: 403 });
 
   const body = (await request.json()) as {
-    action?: "create" | "draw" | "cancel" | "handout";
+    action?: "create" | "draw" | "cancel" | "handout" | "publish";
+    telegram?: boolean;
+    channels?: string;
+    imageUrl?: string;
     place?: number;
     places?: unknown;
     giveawayId?: string;
@@ -22,16 +26,14 @@ export async function POST(request: Request) {
   try {
     if (body.action === "draw") {
       if (!body.giveawayId) return Response.json({ error: "giveawayId required" }, { status: 400 });
-      const finished = await drawGiveaway({ giveawayId: body.giveawayId, adminId: admin.id });
-      return Response.json({
-        ok: true,
-        winner: finished.winner?.login ?? null,
-        participants: finished.drawnFrom,
-        places: "places" in finished ? finished.places : 1,
-        // Сид всё равно публикуется на странице — отдаём сразу, чтобы панель
-        // и проверки могли пересчитать места.
-        seed: finished.drawSeed,
-      });
+      // Сид всё равно публикуется на странице — отдаём сразу, чтобы панель
+      // и проверки могли пересчитать места.
+      return Response.json({ ok: true, ...(await drawAny(body.giveawayId, admin.id)) });
+    }
+
+    if (body.action === "publish") {
+      if (!body.giveawayId) return Response.json({ error: "giveawayId required" }, { status: 400 });
+      return Response.json({ ok: true, ...(await publishPosts(body.giveawayId, admin.id)) });
     }
 
     if (body.action === "handout") {
@@ -55,6 +57,9 @@ export async function POST(request: Request) {
       endsAt: body.endsAt ? new Date(body.endsAt) : null,
       passTier: body.passTier ? Number(body.passTier) : null,
       places: body.places,
+      telegram: Boolean(body.telegram),
+      channels: body.channels,
+      imageUrl: body.imageUrl,
     });
     return Response.json({ ok: true, giveawayId: giveaway.id });
   } catch (error) {

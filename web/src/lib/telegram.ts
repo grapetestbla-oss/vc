@@ -184,3 +184,70 @@ export async function mayManageGiveaways(userId: string | null, adminLevel: numb
   if (!userId) return false;
   return levelHas(adminLevel, "giveaways.manage");
 }
+
+// ───────────────────────────── вызовы Bot API ──────────────────────────────
+
+export type InlineButton = { text: string; url?: string; callback_data?: string };
+
+/**
+ * Любой метод Bot API. Возвращает result или null: бот — витрина, и сбой
+ * Telegram не должен ронять запрос сайта, который его вызвал.
+ */
+export async function callBot<T = unknown>(method: string, body: Record<string, unknown>): Promise<T | null> {
+  const token = botToken();
+  if (!token) return null;
+  const response = await fetch(`${api()}/bot${token}/${method}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }).catch(() => null);
+  if (!response?.ok) return null;
+  const data = (await response.json().catch(() => null)) as { ok?: boolean; result?: T } | null;
+  return data?.ok ? (data.result ?? (true as T)) : null;
+}
+
+/** Сообщение с кнопками под ним. */
+export async function sendWithButtons(chatId: string, text: string, rows: InlineButton[][]): Promise<number | null> {
+  const result = await callBot<{ message_id?: number }>("sendMessage", {
+    chat_id: chatId,
+    text,
+    parse_mode: "HTML",
+    link_preview_options: { is_disabled: true },
+    reply_markup: { inline_keyboard: rows },
+  });
+  return typeof result?.message_id === "number" ? result.message_id : null;
+}
+
+/** Пост с картинкой и кнопками — для анонса в канале. Подпись до 1024 символов. */
+export async function sendPhotoPost(chatId: string, photoUrl: string, caption: string, rows: InlineButton[][]): Promise<number | null> {
+  const result = await callBot<{ message_id?: number }>("sendPhoto", {
+    chat_id: chatId,
+    photo: photoUrl,
+    caption,
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: rows },
+  });
+  return typeof result?.message_id === "number" ? result.message_id : null;
+}
+
+/**
+ * Подписан ли человек на канал. Бот должен быть администратором канала —
+ * иначе Telegram не отвечает, и это считаем «не подписан», а не «подписан»:
+ * ошибка настройки не должна пускать в розыгрыш всех подряд.
+ */
+export async function isSubscribed(chat: string, telegramId: string): Promise<boolean> {
+  const member = await callBot<{ status?: string; is_member?: boolean }>("getChatMember", { chat_id: chat, user_id: telegramId });
+  if (!member?.status) return false;
+  if (["creator", "administrator", "member"].includes(member.status)) return true;
+  return member.status === "restricted" && member.is_member === true;
+}
+
+export async function answerCallback(callbackId: string, text: string, alert = false) {
+  await callBot("answerCallbackQuery", { callback_query_id: callbackId, text: text.slice(0, 200), show_alert: alert });
+}
+
+/** Ссылка на канал для кнопки: «@имя» → t.me/имя; у приватных каналов ссылки нет. */
+export function channelLink(channel: string): string | null {
+  const name = channel.trim().replace(/^@/, "");
+  return /^[A-Za-z0-9_]{4,}$/.test(name) ? `https://t.me/${name}` : null;
+}

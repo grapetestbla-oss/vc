@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { requirePanel } from "@/lib/panel";
 import { GIVEAWAY_STATUS_LABEL, hoursOf, parsePlaces, placeLabel } from "@/lib/giveaways";
 import { GiveawayActions, GiveawayForm, HandOutButton } from "@/components/GiveawayAdmin";
+import { joinLink } from "@/lib/tggiveaway";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +17,7 @@ export default async function PanelGiveawaysPage() {
     include: {
       winner: { select: { login: true } },
       winners: { orderBy: { place: "asc" }, include: { user: { select: { login: true } } } },
+      _count: { select: { tgEntries: true } },
       entries: {
         orderBy: { createdAt: "asc" },
         include: { user: { select: { login: true, playtimeSec: true } } },
@@ -69,10 +71,18 @@ export default async function PanelGiveawaysPage() {
               </span>
             </div>
 
-            <p className="muted mt-2 text-sm">
-              Приз: {giveaway.prize} · условие {giveaway.requiredHours} ч · заявок{" "}
-              {giveaway.entries.length}, подходят по условию {eligible}
-            </p>
+            {giveaway.telegram ? (
+              <p className="muted mt-2 text-sm">
+                Telegram · каналы {giveaway.channels} · участников {giveaway._count.tgEntries}
+                {giveaway.posts ? " · пост опубликован" : " · пост ещё не опубликован"}
+                <span className="block break-all font-mono text-xs">{joinLink(giveaway.id)}</span>
+              </p>
+            ) : (
+              <p className="muted mt-2 text-sm">
+                Приз: {giveaway.prize} · условие {giveaway.requiredHours} ч · заявок{" "}
+                {giveaway.entries.length}, подходят по условию {eligible}
+              </p>
+            )}
 
             {parsePlaces(giveaway.places) && giveaway.winners.length === 0 && (
               <ul className="mt-2 space-y-0.5 text-sm">
@@ -91,7 +101,7 @@ export default async function PanelGiveawaysPage() {
                   {giveaway.winners.map((row) => (
                     <tr key={row.id} className="border-t" style={{ borderColor: "var(--border)" }}>
                       <td className="py-1 pr-2 font-semibold">{row.place}</td>
-                      <td className="pr-2">{row.user.login}</td>
+                      <td className="pr-2">{row.user?.login ?? row.telegramName ?? "—"}{row.contact && <span className="muted block break-all text-xs">{row.contact}</span>}</td>
                       <td className="muted pr-2">{row.prize}</td>
                       <td className="text-right">
                         {row.handedOut ? (
@@ -133,7 +143,7 @@ export default async function PanelGiveawaysPage() {
               </div>
             )}
 
-            {giveaway.status === "active" && <GiveawayActions giveawayId={giveaway.id} />}
+            {giveaway.status === "active" && <GiveawayActions giveawayId={giveaway.id} telegram={giveaway.telegram} />}
           </section>
         );
       })}

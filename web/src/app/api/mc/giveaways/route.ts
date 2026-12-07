@@ -10,7 +10,8 @@ export async function GET(request: Request) {
   if (!serverTokenValid(request)) return unauthorized();
 
   const login = new URL(request.url).searchParams.get("login");
-  const giveaways = await activeGiveaways();
+  // Розыгрыши в Telegram условием не по часам — в игре их плашка вводила бы в заблуждение.
+  const giveaways = (await activeGiveaways()).filter((giveaway) => !giveaway.telegram);
 
   const user = login
     ? await db.user.findUnique({

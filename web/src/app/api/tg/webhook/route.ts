@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { accountOf } from "@/lib/telegram";
 import { answerJoinRequest, relayChatId, sendMessage, webhookSecret } from "@/lib/telegram";
+import { handleCallback, maybeSaveContact, startFromPost } from "@/lib/tggiveaway";
 
 /**
  * Приём обновлений Telegram.
@@ -23,6 +24,21 @@ export async function POST(request: Request) {
 
   const joinRequest = update?.chat_join_request as Record<string, unknown> | undefined;
   if (joinRequest) return handleJoinRequest(joinRequest);
+
+  const callback = update?.callback_query as Record<string, unknown> | undefined;
+  if (callback) {
+    const from = callback.from as { id?: number | string; username?: string; first_name?: string } | undefined;
+    const callbackChat = (callback.message as { chat?: { id?: number | string } } | undefined)?.chat?.id;
+    if (from?.id && typeof callback.data === "string") {
+      await handleCallback(
+        String(callback.id),
+        callbackChat ? String(callbackChat) : null,
+        { id: String(from.id), username: from.username, firstName: from.first_name },
+        callback.data,
+      );
+    }
+    return Response.json({ ok: true });
+  }
 
   const message = update?.message as Record<string, unknown> | undefined;
   if (!message) return Response.json({ ok: true });
@@ -51,7 +67,23 @@ export async function POST(request: Request) {
     return Response.json({ ok: true });
   }
 
-  if (!text.startsWith("/")) return Response.json({ ok: true });
+  const sender = { id: String(from.id), username: from.username, firstName: from.first_name };
+  const privateChat = String(chat.id) === String(from.id);
+
+  // Ссылка из поста розыгрыша: /start gw_XXXX.
+  const [command, argument = ""] = text.trim().split(/\s+/, 2);
+  if (privateChat && command.toLowerCase() === "/start" && (await startFromPost(String(chat.id), sender, argument))) {
+    return Response.json({ ok: true });
+  }
+
+  if (!text.startsWith("/")) {
+    // Победитель с призом вне игры отвечает, куда его передать.
+    if (privateChat) {
+      const saved = await maybeSaveContact(sender.id, text);
+      if (saved) await sendMessage(String(chat.id), saved);
+    }
+    return Response.json({ ok: true });
+  }
 
   const reply = await handleCommand(
     { id: String(from.id), username: from.username, firstName: from.first_name },

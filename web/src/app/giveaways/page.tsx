@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { currentUser } from "@/lib/session";
 import { activeGiveaways, hoursOf, GIVEAWAY_STATUS_LABEL, parsePlaces, placeLabel } from "@/lib/giveaways";
 import GiveawayJoin from "@/components/GiveawayJoin";
+import { joinLink } from "@/lib/tggiveaway";
 import Reveal from "@/components/Reveal";
 import { translator } from "@/lib/i18n.server";
 
@@ -55,7 +56,7 @@ export default async function GiveawaysPage() {
             <div className="flex flex-wrap items-baseline gap-3">
               <h2 className="text-xl font-semibold">{giveaway.title}</h2>
               <span className="muted text-sm">
-                {t("участников: {n}", { n: giveaway._count.entries })}
+                {t("участников: {n}", { n: giveaway._count.entries + giveaway._count.tgEntries })}
               </span>
               {giveaway.endsAt && (
                 <span className="muted ml-auto text-xs">
@@ -85,6 +86,17 @@ export default async function GiveawaysPage() {
             {giveaway.description && (
               <p className="muted mt-2 whitespace-pre-wrap text-sm">{giveaway.description}</p>
             )}
+            {giveaway.telegram ? (
+              <>
+                <p className="muted mt-3 text-sm">
+                  {t("Условие: подписка на каналы {channels}. Участие — через бота.", { channels: giveaway.channels ?? "" })}
+                </p>
+                <a href={joinLink(giveaway.id)} target="_blank" rel="noreferrer" className="btn mt-5 inline-flex">
+                  {t("Участвовать в Telegram")}
+                </a>
+              </>
+            ) : (
+            <>
             <p className="muted mt-3 text-sm">
               {t("Условие: {n} ч на сервере.", { n: giveaway.requiredHours })}
             </p>
@@ -100,6 +112,8 @@ export default async function GiveawaysPage() {
               <Link href="/login?next=/giveaways" className="btn mt-5 inline-flex">
                 {t("Войти, чтобы участвовать")}
               </Link>
+            )}
+            </>
             )}
           </section>
         </Reveal>
@@ -128,7 +142,7 @@ export default async function GiveawaysPage() {
                     <ol className="mt-2 grid gap-x-6 gap-y-0.5 sm:grid-cols-2">
                       {giveaway.winners.map((row) => (
                         <li key={row.id}>
-                          <b>{row.place}.</b> <span style={{ color: row.place === 1 ? "var(--gold)" : undefined }}>{row.user.login}</span>{" "}
+                          <b>{row.place}.</b> <span style={{ color: row.place === 1 ? "var(--gold)" : undefined }}>{row.user?.login ?? row.telegramName ?? "—"}</span>{" "}
                           <span className="muted">— {row.prize}</span>
                         </li>
                       ))}

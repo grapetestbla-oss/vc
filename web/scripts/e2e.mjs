@@ -4643,15 +4643,20 @@ const run = async () => {
   } else {
     // Заглушка вместо api.telegram.org: записываем, какие методы дёрнул сайт.
     const tgCalls = [];
+    // Подписки на каналы для getChatMember: «канал|id».
+    const tgMembers = new Set();
     const tgStub = createServer((request, response) => {
       let raw = "";
       request.on("data", (chunk) => (raw += chunk));
       request.on("end", () => {
-        tgCalls.push({
-          method: request.url.split("/").pop(),
-          body: JSON.parse(raw || "{}"),
-        });
+        const call = { method: request.url.split("/").pop(), body: JSON.parse(raw || "{}") };
+        tgCalls.push(call);
         response.writeHead(200, { "Content-Type": "application/json" });
+        if (call.method === "getChatMember") {
+          const member = tgMembers.has(`${call.body.chat_id}|${call.body.user_id}`);
+          response.end(JSON.stringify({ ok: true, result: { status: member ? "member" : "left" } }));
+          return;
+        }
         response.end(JSON.stringify({ ok: true, result: { message_id: tgCalls.length } }));
       });
     });
@@ -4769,6 +4774,104 @@ const run = async () => {
       bridged.json?.incoming?.[0]?.author === "alex_tg",
       bridged.json?.incoming?.[0],
     );
+
+    console.log("— Розыгрыш в Telegram —");
+    const tgAdmin = (body) => api("/api/panel/giveaway", { method: "POST", cookie: steve.session, body });
+    const tgPlaces = [
+      { from: 1, to: 1, prize: "Нож в CS2", manual: true },
+      { from: 2, to: 6, prize: "300 VC", vc: 300 },
+    ];
+    const noChannels = await tgAdmin({ action: "create", title: "Без каналов", telegram: true, places: tgPlaces });
+    check("розыгрыш в Telegram без каналов не создаётся", noChannels.status === 400, noChannels.json);
+    const badChannel = await tgAdmin({ action: "create", title: "Кривой канал", telegram: true, channels: "просто текст", places: tgPlaces });
+    check("канал проверяется на вид @имя", badChannel.status === 400, badChannel.json);
+    const tgGive = await tgAdmin({ action: "create", title: "Нож в Telegram", telegram: true, channels: "@vc_main, https://t.me/my_chan", places: tgPlaces });
+    check("розыгрыш в Telegram создан", tgGive.json?.ok === true, tgGive.json);
+    const tgId = tgGive.json.giveawayId;
+    const code = tgId.slice(-8);
+
+    const siteJoin = await api("/api/giveaways", { method: "POST", cookie: alex.session, body: { giveawayId: tgId } });
+    check("на сайте в Telegram-розыгрыш не вступить", siteJoin.status === 400, siteJoin.json);
+    const inGame = await api("/api/mc/giveaways?login=Alex", { serverToken: TOKEN });
+    check("в игре Telegram-розыгрыш не показывается", !inGame.json?.giveaways?.some((g) => g.id === tgId), inGame.json?.giveaways);
+
+    tgCalls.length = 0;
+    const published = await tgAdmin({ action: "publish", giveawayId: tgId });
+    check("пост ушёл в оба канала", published.json?.posted?.length === 2, published.json);
+    const post = tgCalls.find((call) => call.method === "sendMessage" && call.body.chat_id === "@my_chan");
+    check("ссылка t.me превратилась в @имя", Boolean(post), tgCalls.map((call) => call.body.chat_id));
+    check("под постом кнопка в бота", post?.body?.reply_markup?.inline_keyboard?.[0]?.[0]?.url?.includes(`start=gw_${code}`), post?.body?.reply_markup);
+
+    const tgUsers = [555001, 600002, 600003, 600004, 600005, 600006];
+    const startGw = (id) => hook({ message: { chat: { id }, from: { id, username: `u${id}` }, text: `/start gw_${code}` } });
+
+    tgCalls.length = 0;
+    await startGw(600002);
+    const askSub = tgCalls.find((call) => call.method === "sendMessage" && call.body.chat_id === "600002");
+    check("без подписки бот просит подписаться", askSub?.body?.text?.includes("подпишитесь"), askSub?.body?.text);
+    check("и даёт кнопку «Я подписался»", askSub?.body?.reply_markup?.inline_keyboard?.some((row) => row[0]?.callback_data === `gw:${code}`), askSub?.body?.reply_markup);
+
+    for (const id of tgUsers) {
+      tgMembers.add(`@vc_main|${id}`);
+      tgMembers.add(`@my_chan|${id}`);
+    }
+    tgCalls.length = 0;
+    await hook({ callback_query: { id: "cb1", from: { id: 600002, username: "u600002" }, message: { chat: { id: 600002 } }, data: `gw:${code}` } });
+    check("после подписки кнопка записывает в участники", tgCalls.some((call) => call.method === "answerCallbackQuery" && call.body.text.includes("участвуете")), tgCalls.map((c) => c.body?.text));
+    for (const id of tgUsers) if (id !== 600002) await startGw(id);
+    tgCalls.length = 0;
+    await startGw(600003);
+    check("повторное участие не дублирует", tgCalls.some((call) => call.method === "sendMessage" && call.body.text.includes("уже участвуете")), tgCalls.map((c) => c.body?.text));
+
+    // Один отписался до итогов — его место уходит следующему по сиду.
+    tgMembers.delete("@my_chan|600006");
+    const alexBefore = (await api("/api/me", { cookie: alex.session })).json.balanceVc;
+    tgCalls.length = 0;
+    const tgDraw = await tgAdmin({ action: "draw", giveawayId: tgId });
+    check("розыгрыш в Telegram проведён", tgDraw.json?.ok === true && tgDraw.json?.places === 5 && tgDraw.json?.participants === 6, tgDraw.json);
+
+    const { createHmac: hmac } = await import("node:crypto");
+    const tgOrder = tgUsers
+      .map((id) => ({ id: String(id), key: hmac("sha256", tgDraw.json.seed).update(`${tgId}:${id}`).digest("hex") }))
+      .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+      .map((row) => row.id)
+      .filter((id) => id !== "600006");
+    const placeOf = (id) => tgOrder.indexOf(String(id)) + 1;
+    check("отписавшийся не попал в победители", tgOrder.length === 5, tgOrder);
+    check("каждому победителю пришло личное сообщение", tgOrder.every((id) => tgCalls.some((call) => call.method === "sendMessage" && call.body.chat_id === id && call.body.text.includes("Поздравляем"))), null);
+    check("итоги опубликованы в обоих каналах", ["@vc_main", "@my_chan"].every((chat) => tgCalls.some((call) => call.method === "sendMessage" && call.body.chat_id === chat && call.body.text.includes("Итоги"))), null);
+    check("отписавшемуся ничего не пришло", !tgCalls.some((call) => call.body?.chat_id === "600006"), null);
+
+    const alexAfter = (await api("/api/me", { cookie: alex.session })).json.balanceVc;
+    const alexPlace = placeOf(555001);
+    check(
+      "привязанный победитель получил игровой приз сразу",
+      alexPlace === 1 ? alexAfter === alexBefore : alexAfter === alexBefore + 300,
+      { alexPlace, alexBefore, alexAfter },
+    );
+
+    // Непривязанный победитель с VC привязывает аккаунт после итогов — приз приходит сам.
+    const waiting = tgOrder.find((id) => id !== "555001" && placeOf(id) >= 2);
+    const latecomer = await register("TgLatecomer");
+    const lateCode = await api("/api/mc/tglink", { method: "POST", serverToken: TOKEN, body: { login: "TgLatecomer" } });
+    tgCalls.length = 0;
+    await hook({ message: { chat: { id: Number(waiting) }, from: { id: Number(waiting), username: `u${waiting}` }, text: `/link ${lateCode.json.code}` } });
+    const lateMe = (await api("/api/me", { cookie: latecomer.session })).json;
+    check("приз ждал привязки и пришёл в момент /link", lateMe.balanceVc === 300, lateMe.balanceVc);
+    check("бот сказал, что выдал", tgCalls.some((call) => call.body?.chat_id === waiting && String(call.body.text).includes("Выданы призы")), tgCalls.map((c) => c.body?.text));
+    await hook({ message: { chat: { id: Number(waiting) }, from: { id: Number(waiting) }, text: `/link ${lateCode.json.code}` } });
+    check("повторная привязка не выдаёт приз дважды", (await api("/api/me", { cookie: latecomer.session })).json.balanceVc === 300, null);
+
+    // Победитель ножа отвечает ссылкой на обмен — она появляется в панели.
+    const knifeWinner = tgOrder[0];
+    tgCalls.length = 0;
+    await hook({ message: { chat: { id: Number(knifeWinner) }, from: { id: Number(knifeWinner) }, text: "https://steamcommunity.com/tradeoffer/new/?partner=42&token=e2e" } });
+    check("бот принял ссылку на обмен", tgCalls.some((call) => call.body?.chat_id === knifeWinner && String(call.body.text).includes("Принято")), tgCalls.map((c) => c.body?.text));
+    const panelHtml = await (await fetch(BASE + "/panel/giveaways", { headers: { Cookie: steve.session } })).text();
+    check("ссылка победителя видна в панели", panelHtml.includes("partner=42"), null);
+    tgCalls.length = 0;
+    await hook({ message: { chat: { id: 600004 }, from: { id: 600004 }, text: "просто привет" } });
+    check("обычный текст не-победителя бот не принимает за контакт", !(knifeWinner === "600004") ? !tgCalls.some((call) => String(call.body?.text).includes("Принято")) : true, null);
 
     console.log("— Новость в Telegram-канале —");
     const newsTgBefore = tgCalls.length;

@@ -4,10 +4,10 @@ import { requestReset } from "./recovery";
 import {
   cancelGiveaway,
   createGiveaway,
-  drawGiveaway,
   GiveawayError,
   hoursOf,
 } from "./giveaways";
+import { drawAny, grantPendingFor } from "./tggiveaway";
 
 /**
  * Разбор команд бота. Держим отдельно от вебхука: так логику можно прогнать
@@ -131,7 +131,15 @@ async function withAdmin(
 
 async function link(sender: Sender, code: string): Promise<string> {
   const result = await linkByCode(code, sender);
-  if (result.ok) return `Готово. Аккаунт <b>${result.login}</b> привязан.`;
+  if (result.ok) {
+    // Выиграл в Telegram до привязки — игровые призы приходят прямо сейчас.
+    const user = await accountOf(sender.id);
+    const granted = user ? await grantPendingFor(sender.id, user.id) : [];
+    return [
+      `Готово. Аккаунт <b>${result.login}</b> привязан.`,
+      ...(granted.length ? ["", "🎁 Выданы призы:", ...granted.map((line) => `• ${line}`)] : []),
+    ].join("\n");
+  }
 
   switch (result.error) {
     case "expired":
@@ -205,12 +213,12 @@ async function draw(adminId: string, argument: string): Promise<string> {
   if (!giveaway) return "Розыгрыш с таким номером не найден среди активных.";
 
   try {
-    const finished = await drawGiveaway({ giveawayId: giveaway.id, adminId });
+    const finished = await drawAny(giveaway.id, adminId);
     return [
-      `<b>${finished.title}</b> разыгран.`,
-      `Победитель: <b>${finished.winner?.login ?? "—"}</b>`,
-      `Участников по условию: ${finished.drawnFrom ?? 0}`,
-      `Сид: <code>${finished.drawSeed}</code>`,
+      `<b>${giveaway.title}</b> разыгран.`,
+      finished.places > 1 ? `Разыграно мест: <b>${finished.places}</b>` : `Победитель: <b>${finished.winner ?? "—"}</b>`,
+      `Участников: ${finished.participants ?? 0}`,
+      `Сид: <code>${finished.seed}</code>`,
     ].join("\n");
   } catch (error) {
     if (error instanceof GiveawayError) return `Не вышло: ${error.message}`;

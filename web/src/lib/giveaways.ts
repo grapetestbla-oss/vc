@@ -70,6 +70,20 @@ export function validatePlaces(raw: unknown): Place[] {
   return places;
 }
 
+/** Каналы: «@имя» или числовой id вида -100…, через запятую или пробел. */
+export function parseChannels(raw: string): string[] {
+  const list = raw.split(/[\s,]+/).map((item) => item.trim()).filter(Boolean).map((item) => {
+    const link = item.match(/^(?:https?:\/\/)?t\.me\/([A-Za-z0-9_]{4,})\/?$/);
+    return link ? `@${link[1]}` : item;
+  });
+  for (const item of list) {
+    if (!/^@[A-Za-z0-9_]{4,}$/.test(item) && !/^-100\d{5,}$/.test(item)) {
+      throw new GiveawayError(`Канал «${item}» — нужен @username или id вида -100…`);
+    }
+  }
+  return [...new Set(list)];
+}
+
 export function parsePlaces(raw: string | null | undefined): Place[] | null {
   if (!raw) return null;
   try {
@@ -113,7 +127,7 @@ export function activeGiveaways() {
       OR: [{ endsAt: null }, { endsAt: { gt: new Date() } }],
     },
     orderBy: { startsAt: "desc" },
-    include: { _count: { select: { entries: true } } },
+    include: { _count: { select: { entries: true, tgEntries: true } } },
   });
 }
 
@@ -126,8 +140,18 @@ export async function createGiveaway(params: {
   endsAt: Date | null;
   passTier?: number | null;
   places?: unknown;
+  telegram?: boolean;
+  channels?: string;
+  imageUrl?: string;
 }) {
   const places = params.places ? validatePlaces(params.places) : null;
+  // Розыгрыш в Telegram — только по местам и только с каналами: условие
+  // участия там — подписка, а не часы на сервере.
+  const channels = params.telegram ? parseChannels(params.channels ?? "") : null;
+  if (params.telegram && !places) throw new GiveawayError("Для розыгрыша в Telegram задайте призовые места");
+  if (params.telegram && (!channels || channels.length === 0)) throw new GiveawayError("Укажите каналы для подписки: @имя через запятую");
+  const imageUrl = params.imageUrl?.trim() || null;
+  if (imageUrl && !/^https:\/\/\S+$/.test(imageUrl)) throw new GiveawayError("Картинка — публичная ссылка https://");
   const title = params.title.trim().slice(0, 120);
   // С местами общий приз в карточке — главный: первое место.
   const prize = (params.prize.trim() || places?.[0]?.prize || "").slice(0, 200);
@@ -151,6 +175,9 @@ export async function createGiveaway(params: {
       endsAt: params.endsAt,
       passTier: !places && params.passTier && params.passTier >= 1 && params.passTier <= 3 ? params.passTier : null,
       places: places ? JSON.stringify(places) : null,
+      telegram: Boolean(params.telegram),
+      channels: channels ? channels.join(",") : null,
+      imageUrl: params.telegram ? imageUrl : null,
       createdById: params.adminId,
     },
   });
@@ -173,6 +200,7 @@ export async function joinGiveaway(params: { giveawayId: string; userId: string 
   ]);
 
   if (!giveaway) throw new GiveawayError("Розыгрыш не найден");
+  if (giveaway.telegram) throw new GiveawayError("В этом розыгрыше участвуют через Telegram-бота");
   if (giveaway.status !== "active") throw new GiveawayError("Розыгрыш уже завершён");
   if (giveaway.endsAt && giveaway.endsAt < new Date()) {
     throw new GiveawayError("Приём заявок закончился");
@@ -216,6 +244,7 @@ export async function drawGiveaway(params: { giveawayId: string; adminId: string
     },
   });
   if (!giveaway) throw new GiveawayError("Розыгрыш не найден");
+  if (giveaway.telegram) throw new GiveawayError("Розыгрыш в Telegram разыгрывается через drawTelegram");
   if (giveaway.status !== "active") throw new GiveawayError("Розыгрыш уже завершён");
 
   // К моменту розыгрыша условие должно выполняться — иначе приз уйдёт тому,
@@ -289,13 +318,8 @@ async function drawPlaces(
   for (const [index, userId] of order.entries()) {
     const n = index + 1;
     const place = placeFor(places, n)!;
-    const source = `giveaway:${giveaway.id}:${n}`;
     try {
-      if (place.vc) {
-        await applyTransaction({ userId, type: "GIVEAWAY", amount: place.vc, meta: { giveawayId: giveaway.id, place: n } });
-      }
-      if (place.privilege) await grantPrivilege(userId, place.privilege, source);
-      if (place.passTier) await grantTier(userId, place.passTier, source);
+      await grantGamePrize(userId, place, giveaway.id, n);
       let ticketId: string | null = null;
       if (place.manual) {
         // Обращение открываем от имени администрации: победитель видит его в
@@ -332,7 +356,27 @@ async function drawPlaces(
     targetUserId: order[0],
     meta: { giveawayId: giveaway.id, seed, participants: eligibleIds.length, places: order.length },
   });
-  return { ...finished, places: order.length };
+  // Не «places»: так называется JSON-поле розыгрыша, и одно затёрло бы другое.
+  return { ...finished, placesDrawn: order.length };
+}
+
+/**
+ * Игровая часть приза места: VC, привилегия, ступень пропуска. Общая для
+ * розыгрыша на сайте и в Telegram — у второго она срабатывает, когда
+ * победитель привяжет аккаунт.
+ */
+export async function grantGamePrize(userId: string, place: Place, giveawayId: string, n: number) {
+  const source = `giveaway:${giveawayId}:${n}`;
+  if (place.vc) {
+    await applyTransaction({ userId, type: "GIVEAWAY", amount: place.vc, meta: { giveawayId, place: n } });
+  }
+  if (place.privilege) await grantPrivilege(userId, place.privilege, source);
+  if (place.passTier) await grantTier(userId, place.passTier, source);
+}
+
+/** Есть ли у места что выдавать в игре. */
+export function hasGamePrize(place: Place): boolean {
+  return Boolean(place.vc || place.privilege || place.passTier);
 }
 
 /** Администратор отметил, что приз вне игры выдан. */

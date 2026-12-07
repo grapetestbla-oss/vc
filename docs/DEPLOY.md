@@ -349,7 +349,7 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -jar paper.jar --nogui
 ему такие значения не мешают — ломается только `source`.
 
 ```
-cd /opt/vanillacoins/deploy && TGTOKEN=$(grep -m1 '^TELEGRAM_BOT_TOKEN=' .env | cut -d= -f2-) && TGSECRET=$(grep -m1 '^TELEGRAM_WEBHOOK_SECRET=' .env | cut -d= -f2-) && curl -sS -F "url=https://vanillacraft.click/api/tg/webhook" -F "secret_token=$TGSECRET" -F 'allowed_updates=["message","chat_join_request"]' "https://api.telegram.org/bot$TGTOKEN/setWebhook"
+cd /opt/vanillacoins/deploy && TGTOKEN=$(grep -m1 '^TELEGRAM_BOT_TOKEN=' .env | cut -d= -f2-) && TGSECRET=$(grep -m1 '^TELEGRAM_WEBHOOK_SECRET=' .env | cut -d= -f2-) && curl -sS -F "url=https://vanillacraft.click/api/tg/webhook" -F "secret_token=$TGSECRET" -F 'allowed_updates=["message","chat_join_request","callback_query"]' "https://api.telegram.org/bot$TGTOKEN/setWebhook"
 ```
 
 `allowed_updates` перечислен явно: без `chat_join_request` бот не увидит заявок
@@ -580,6 +580,21 @@ Account → API Credentials. Сервер: `56ed7a03-3e65-4075-a760-b5434955a317
 3. Проверить: `/map` открывается, `/state помощь` в игре показывает строку
    «Карта». `STATE_HARVEST_HOURS` на боевом **не задавать** — это ускоритель
    для сквозного прогона.
+
+## 10. Розыгрыш в Telegram через бота
+
+1. Выкатить сайт (`update.sh`) — появятся таблицы розыгрыша в Telegram.
+2. Один раз перевыставить вебхук с `callback_query` — команда в разделе 4.
+   Без этого кнопка «Я подписался» молчит: Telegram не шлёт нажатия, если их
+   нет в `allowed_updates`.
+3. Добавить бота администратором в каждый канал розыгрыша (права: публикация
+   сообщений). Без админки Telegram не отдаёт боту подписчиков, и проверка
+   подписки отказывает всем.
+4. Панель → «Розыгрыши»: галочка «Розыгрыш в Telegram», каналы, ссылка на
+   картинку (`https://vanillacraft.click/giveaways/kukri-poster.png` для ножа),
+   места — кнопка готовой раскладки. Создать → «Опубликовать пост в каналы».
+5. В день итогов — «Разыграть». Ссылки победителей на обмен появятся в
+   таблице мест; после передачи — «Выдано».
 
 ## Чего делать нельзя
 

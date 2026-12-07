@@ -395,6 +395,15 @@ model Giveaway {
   /// Призовые места: JSON [{from, to, prize, vc, privilege, passTier, manual}].
   /// Пусто — старый розыгрыш с одним победителем и призом из поля prize.
   places        String?
+  /// Розыгрыш в Telegram: участвуют через бота, условие — подписка на каналы,
+  /// а не часы на сервере.
+  telegram      Boolean @default(false)
+  /// Каналы, на которые надо подписаться: «@имя» или числовой id через запятую.
+  channels      String?
+  /// Картинка к посту в каналах — публичная ссылка.
+  imageUrl      String?
+  /// Куда бот опубликовал пост: JSON [{chat, messageId}].
+  posts         String?
   /// active — идёт, finished — победитель определён, cancelled — отменён
   status        String  @default("active")
 
@@ -411,8 +420,9 @@ model Giveaway {
   drawSeed  String?
   drawnFrom Int?
 
-  entries GiveawayEntry[]
-  winners GiveawayWinner[]
+  entries   GiveawayEntry[]
+  winners   GiveawayWinner[]
+  tgEntries TgGiveawayEntry[]
 
   @@index([status, startsAt])
 }
@@ -424,8 +434,14 @@ model GiveawayWinner {
   giveawayId String
   giveaway   Giveaway  @relation(fields: [giveawayId], references: [id], onDelete: Cascade)
   place      Int
-  userId     String
-  user       User      @relation("GiveawayPlace", fields: [userId], references: [id], onDelete: Cascade)
+  /// Аккаунт сайта. У победителя из Telegram его может ещё не быть: приз ждёт,
+  /// пока он привяжет аккаунт, и выдаётся сам в момент привязки.
+  userId     String?
+  user       User?     @relation("GiveawayPlace", fields: [userId], references: [id], onDelete: Cascade)
+  telegramId   String?
+  telegramName String?
+  /// Что победитель прислал боту для приза вне игры: ссылка на обмен, логин.
+  contact    String?
   prize      String
   /// Выдано: сразу при розыгрыше для игровых призов, руками — для остальных.
   handedOut  Boolean   @default(false)
@@ -436,6 +452,21 @@ model GiveawayWinner {
   @@unique([giveawayId, place])
   @@unique([giveawayId, userId])
   @@index([userId])
+  @@index([telegramId])
+}
+
+/// Участник розыгрыша в Telegram. Аккаунт сайта не нужен: разыгрывают и то,
+/// что вне игры, а игровой приз дождётся привязки.
+model TgGiveawayEntry {
+  id         String   @id @default(cuid())
+  giveawayId String
+  giveaway   Giveaway @relation(fields: [giveawayId], references: [id], onDelete: Cascade)
+  telegramId String
+  username   String?
+  firstName  String?
+  createdAt  DateTime @default(now())
+
+  @@unique([giveawayId, telegramId])
 }
 
 model GiveawayEntry {

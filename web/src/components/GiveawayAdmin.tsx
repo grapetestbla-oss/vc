@@ -79,6 +79,7 @@ function PlacesEditor({ rows, onChange }: { rows: PlaceRow[]; onChange: (rows: P
 export function GiveawayForm() {
   const router = useRouter();
   const [rows, setRows] = useState<PlaceRow[]>([]);
+  const [telegram, setTelegram] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [ok, setOk] = useState(false);
@@ -104,6 +105,9 @@ export function GiveawayForm() {
             endsAt: data.get("endsAt") || null,
             passTier: Number(data.get("passTier") || 0) || null,
             places: rows.length ? rows : undefined,
+            telegram,
+            channels: data.get("channels") || "",
+            imageUrl: data.get("imageUrl") || "",
           }),
         });
         const result = await response.json();
@@ -145,6 +149,27 @@ export function GiveawayForm() {
         </label>
       </div>
 
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={telegram} onChange={(e) => setTelegram(e.target.checked)} />
+        Розыгрыш в Telegram — участвуют через бота, условие — подписка на каналы
+      </label>
+      {telegram && (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="block">
+            <span className="eyebrow">Каналы — @имя через запятую</span>
+            <input name="channels" className="input mt-1 w-full" placeholder="@vanillacraftx, @mychannel" required />
+          </label>
+          <label className="block">
+            <span className="eyebrow">Картинка к посту — ссылка https://</span>
+            <input name="imageUrl" className="input mt-1 w-full" placeholder="https://vanillacraft.click/giveaways/kukri.png" />
+          </label>
+          <p className="muted text-xs sm:col-span-2">
+            Бот должен быть администратором каждого канала — иначе Telegram не даёт проверить подписку и публиковать пост.
+            Описание ниже станет подписью к посту (до 1000 символов); пусто — бот соберёт подпись из мест.
+          </p>
+        </div>
+      )}
+
       <div>
         <span className="eyebrow">Призовые места — если победителей несколько</span>
         <div className="mt-2">
@@ -176,17 +201,23 @@ export function GiveawayForm() {
 }
 
 /** Кнопки розыгрыша и отмены. Победитель выбирается сервером по сохранённому сиду. */
-export function GiveawayActions({ giveawayId }: { giveawayId: string }) {
+export function GiveawayActions({ giveawayId, telegram = false }: { giveawayId: string; telegram?: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
 
-  async function run(action: "draw" | "cancel") {
-    // Оба действия необратимы, поэтому спрашиваем второй раз.
+  async function run(action: "draw" | "cancel" | "publish") {
+    // Действия необратимы, поэтому спрашиваем второй раз.
     if (confirm !== action) {
       setConfirm(action);
-      setMessage(action === "draw" ? "Нажмите ещё раз: результат не отменить" : "Нажмите ещё раз для отмены розыгрыша");
+      setMessage(
+        action === "draw"
+          ? "Нажмите ещё раз: результат не отменить"
+          : action === "publish"
+            ? "Нажмите ещё раз: пост уйдёт во все каналы"
+            : "Нажмите ещё раз для отмены розыгрыша",
+      );
       return;
     }
     setConfirm(null);
@@ -201,7 +232,9 @@ export function GiveawayActions({ giveawayId }: { giveawayId: string }) {
     setBusy(false);
     setMessage(
       response.ok
-        ? action === "draw"
+        ? action === "publish"
+          ? `Опубликовано: ${(data.posted ?? []).join(", ") || "никуда"}${data.failed?.length ? ` · не вышло: ${data.failed.join(", ")} — бот админ канала?` : ""}`
+          : action === "draw"
           ? data.places > 1
             ? `Разыграно мест: ${data.places} (из ${data.participants})`
             : `Победитель: ${data.winner} (из ${data.participants})`
@@ -213,6 +246,11 @@ export function GiveawayActions({ giveawayId }: { giveawayId: string }) {
 
   return (
     <div className="mt-4 flex flex-wrap items-center gap-2">
+      {telegram && (
+        <button className="btn-ghost" disabled={busy} onClick={() => run("publish")}>
+          {confirm === "publish" ? "Точно опубликовать?" : "Опубликовать пост в каналы"}
+        </button>
+      )}
       <button className="btn" disabled={busy} onClick={() => run("draw")}>
         {confirm === "draw" ? "Точно разыграть?" : "Разыграть"}
       </button>

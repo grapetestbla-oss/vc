@@ -541,6 +541,24 @@ RuTube, VK Клипы, Telegram и группы ВКонтакте — инди�
 не отменяет места остальных и виден в панели как «не выдано» (`GiveawayWinner`).
 В форме панели есть готовая раскладка «нож · Fortnite · King · Hero · пропуск».
 
+**Розыгрыш в Telegram** (`Giveaway.telegram`, `src/lib/tggiveaway.ts`).
+Условие — подписка на каналы (`channels`, «@имя» через запятую), а не часы;
+участвуют через бота, аккаунт сайта не нужен. Кнопка «Опубликовать пост в
+каналы» в панели шлёт во все каналы анонс (картинка по ссылке `imageUrl`,
+подпись — описание розыгрыша) с кнопкой «Участвовать» — это ссылка
+`t.me/<бот>?start=gw_<код>`, а не кнопка под постом: так каждый участник
+запускает бота, и бот потом может написать победителю. Бот проверяет подписку
+(`getChatMember`, бот должен быть администратором каналов; ошибка проверки
+считается «не подписан»), без неё даёт кнопки каналов и «Я подписался».
+При розыгрыше порядок — `HMAC(сид, «id розыгрыша:telegram-id»)`, отписавшиеся
+пропускаются, места получают следующие. Победителям — личное сообщение, в
+каналы — итоги с сидом. Игровые призы привязанным начисляются сразу, остальным
+ждут `/link` и выдаются в момент привязки (`grantPendingFor`, условие по
+`userId: null` в самом обновлении — дважды не выдать). Победитель приза вне
+игры отвечает боту одним сообщением (ссылка на обмен Steam, логин) — оно
+сохраняется в `GiveawayWinner.contact` и видно в панели. В игре такие розыгрыши
+не показываются: плашка с часами вводила бы в заблуждение.
+
 В игре плагин раз в 15 минут и при входе показывает плашку: что разыгрывают,
 условие, сколько игрок наиграл и сколько осталось. Команда `/giveaway`
 показывает то же самое по требованию. Часы берутся с сайта — той же цифрой,
@@ -1201,7 +1219,7 @@ Telegram, — одного таймера хватает на оба напра�
 просто не увидит. Регистрация с обоими типами:
 
 ```
-cd /opt/vanillacoins/deploy && TGTOKEN=$(grep -m1 '^TELEGRAM_BOT_TOKEN=' .env | cut -d= -f2-) && TGSECRET=$(grep -m1 '^TELEGRAM_WEBHOOK_SECRET=' .env | cut -d= -f2-) && curl -sS -F "url=https://vanillacraft.click/api/tg/webhook" -F "secret_token=$TGSECRET" -F 'allowed_updates=["message","chat_join_request"]' "https://api.telegram.org/bot$TGTOKEN/setWebhook"
+cd /opt/vanillacoins/deploy && TGTOKEN=$(grep -m1 '^TELEGRAM_BOT_TOKEN=' .env | cut -d= -f2-) && TGSECRET=$(grep -m1 '^TELEGRAM_WEBHOOK_SECRET=' .env | cut -d= -f2-) && curl -sS -F "url=https://vanillacraft.click/api/tg/webhook" -F "secret_token=$TGSECRET" -F 'allowed_updates=["message","chat_join_request","callback_query"]' "https://api.telegram.org/bot$TGTOKEN/setWebhook"
 ```
 
 Боту нужно право «Добавлять участников» в группе — без него он не сможет
