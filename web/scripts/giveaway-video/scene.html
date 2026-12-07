@@ -1,0 +1,143 @@
+<!doctype html>
+<!--
+  Вертикальный ролик-анонс розыгрыша ножа. Кадр рисует render(t): время
+  задаёт рендер, ролик одинаков при любом прогоне. Нож — официальная иконка
+  скина из Steam (../giveaway-poster/kukri.png).
+-->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: "Russo"; src: url("../../public/fonts/russo-one-cyrillic.woff2") format("woff2"); unicode-range: U+0400-045F; }
+  @font-face { font-family: "Russo"; src: url("../../public/fonts/russo-one-latin.woff2") format("woff2"); }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1080px; height: 1920px; overflow: hidden; background: #07080b; }
+  body { font-family: "DejaVu Sans", sans-serif; color: #eef1f6; position: relative; }
+  #bg { position: absolute; inset: 0; background: linear-gradient(#0c0e14, #07080b 70%); }
+  #glow { position: absolute; left: 50%; top: 960px; width: 1400px; height: 1000px; transform: translate(-50%, -50%);
+          background: radial-gradient(closest-side, rgba(245,196,81,0.45), transparent); }
+  #grid { position: absolute; inset: 0; background:
+      linear-gradient(rgba(255,255,255,0.04) 1px, transparent 1px) 0 0 / 60px 60px,
+      linear-gradient(90deg, rgba(255,255,255,0.04) 1px, transparent 1px) 0 0 / 60px 60px; }
+  #rays { position: absolute; left: 50%; top: 960px; width: 2400px; height: 2400px; margin: -1200px 0 0 -1200px;
+          background: repeating-conic-gradient(rgba(245,196,81,0.10) 0 6deg, transparent 6deg 18deg); border-radius: 50%;
+          -webkit-mask: radial-gradient(closest-side, #000 20%, transparent 70%); }
+  #knife { position: absolute; left: 50%; top: 820px; width: 0; height: 0; }
+  #knife img { position: absolute; height: 540px; transform: translate(-50%, -50%); filter: drop-shadow(0 40px 40px rgba(0,0,0,0.75)) drop-shadow(0 0 60px rgba(245,196,81,0.25)); }
+  #sweep { position: absolute; left: 50%; top: 820px; width: 160px; height: 900px; margin: -450px 0 0 -80px;
+           background: linear-gradient(90deg, transparent, rgba(255,255,255,0.55), transparent); mix-blend-mode: overlay; filter: blur(8px); }
+  #flash { position: absolute; inset: 0; background: #fff6da; opacity: 0; }
+  .cap { position: absolute; left: 50px; right: 50px; text-align: center; opacity: 0; }
+  h1 { font-family: "Russo"; font-weight: 400; font-size: 150px; line-height: 1.0; text-shadow: 0 10px 0 rgba(0,0,0,0.55); }
+  h2 { font-family: "Russo"; font-weight: 400; font-size: 96px; line-height: 1.05; text-shadow: 0 8px 0 rgba(0,0,0,0.55); }
+  .gold { background: linear-gradient(100deg, #fff3b0, #f5c451 55%, #d49a1a); -webkit-background-clip: text; color: transparent; text-shadow: none; filter: drop-shadow(0 8px 0 rgba(0,0,0,0.55)); }
+  .lead { font-size: 50px; line-height: 1.3; color: #d0d7e2; }
+  .name { font-family: "Russo"; font-size: 70px; }
+  #prizes { position: absolute; left: 70px; right: 70px; top: 520px; display: grid; gap: 22px; }
+  .row { display: flex; align-items: center; gap: 30px; padding: 30px 36px; border-radius: 30px; background: rgba(18,20,26,0.92);
+         border: 3px solid rgba(255,255,255,0.1); font-size: 50px; opacity: 0; }
+  .row .p { font-family: "Russo"; width: 170px; flex-shrink: 0; color: #f5c451; font-size: 56px; }
+  .row.first { border-color: rgba(245,196,81,0.7); background: rgba(60,45,10,0.92); }
+  .badge { display: inline-block; background: #e5484d; color: #fff; font-family: "Russo"; font-size: 64px; padding: 22px 40px; border-radius: 26px; box-shadow: 0 20px 50px rgba(229,72,77,0.45); }
+  .step { display: flex; align-items: center; gap: 34px; text-align: left; padding: 36px 40px; border-radius: 34px; background: rgba(18,20,26,0.92); border: 3px solid rgba(255,255,255,0.12); margin-top: 28px; opacity: 0; }
+  .step .n { font-family: "Russo"; font-size: 110px; color: #f5c451; width: 90px; text-align: center; flex-shrink: 0; }
+  .step b { display: block; font-family: "Russo"; font-weight: 400; font-size: 62px; }
+  .step span { display: block; margin-top: 8px; font-size: 40px; color: #b9c2cf; }
+  .bot { display: inline-block; margin-top: 14px; padding: 14px 30px; border-radius: 999px; background: #2aabee; color: #fff; font-family: "Russo"; font-size: 46px; }
+  #arrow { position: absolute; top: 120px; left: 50%; font-size: 120px; transform: translateX(-50%); opacity: 0; }
+</style>
+</head>
+<body>
+<div id="bg"></div><div id="rays"></div><div id="glow"></div><div id="grid"></div>
+<div id="knife"><img src="../giveaway-poster/kukri.png" alt=""></div>
+<div id="sweep"></div>
+<div id="flash"></div>
+
+<div class="cap" id="hook" style="top: 170px"><h1>РАЗДАЮ<br><span class="gold">НОЖ В CS2</span></h1></div>
+<div class="cap" id="name" style="top: 1330px"><div class="name">Кукри | Городская маскировка</div><p class="lead" style="margin-top: 16px">бесплатно · просто за подписку</p></div>
+
+<div class="cap" id="more" style="top: 170px"><h2>И ЕЩЁ <span class="gold">14 ПРИЗОВ</span></h2></div>
+<div id="prizes">
+  <div class="row first"><span class="p">1</span>🔪 Нож Кукри</div>
+  <div class="row"><span class="p">2–3</span>Отряд в Fortnite</div>
+  <div class="row"><span class="p">4–6</span>5000 VC + King</div>
+  <div class="row"><span class="p">7–10</span>2500 VC + Hero</div>
+  <div class="row"><span class="p">11–15</span>Пропуск + 1000 VC</div>
+</div>
+<div class="cap" id="badge" style="top: 1500px"><span class="badge">15 ПОБЕДИТЕЛЕЙ</span></div>
+
+<div class="cap" id="how" style="top: 400px"><h2>КАК <span class="gold">УЧАСТВОВАТЬ</span></h2>
+  <div class="step" id="s1"><div class="n">1</div><div><b>Подпишись на 2 канала</b><span>оба — в Telegram</span></div></div>
+  <div class="step" id="s2"><div class="n">2</div><div><b>Жми «Участвовать»</b><span>в боте VanillaCraft</span><div class="bot">@VanillaCraftx_bot</div></div></div>
+</div>
+
+<div class="cap" id="cta" style="top: 640px"><h2>ССЫЛКА<br>В <span class="gold">ПРОФИЛЕ</span></h2>
+  <p class="lead" style="margin-top: 40px">VC, King и пропуск — для нашего<br>Minecraft-сервера</p>
+  <p class="name" style="margin-top: 30px; color: #f5c451">vanillacraft.click</p></div>
+<div id="arrow">👆</div>
+
+<script>
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const ease = (v) => 1 - Math.pow(1 - clamp(v), 3);
+const back = (v) => { v = clamp(v); const c = 1.7; return 1 + (c + 1) * Math.pow(v - 1, 3) + c * Math.pow(v - 1, 2); };
+const fade = (t, a, b, f = 0.25) => clamp((t - a) / f) * clamp((b - t) / f);
+const $ = (id) => document.getElementById(id);
+
+// Тайминг в секундах; удар музыки на 0.0 и 1.2 — появление ножа.
+const REVEAL = 1.2;
+window.render = (t) => {
+  // Нож: влетает с вращением, потом медленно покачивается; в сцене призов
+  // уезжает вверх и мельчает, в финале возвращается.
+  const k = $("knife");
+  const enter = back(t / 1.2);
+  let y = 960, scale = 0.35 + 0.65 * enter, rot = -28 + (1 - enter) * 300;
+  rot += Math.sin(t * 1.6) * 4;
+  y += Math.sin(t * 2.1) * 14;
+  const up = ease((t - 4.6) / 0.6) * (1 - ease((t - 12.6) / 0.6));
+  y -= up * 300; scale *= 1 - up * 0.55;
+  // В финале нож опускается под надпись «ссылка в профиле».
+  const down = ease((t - 12.6) / 0.6);
+  y += down * 420; scale *= 1 - down * 0.2;
+  const hide = ease((t - 4.5) / 0.3) * (1 - ease((t - 12.8) / 0.5));
+  k.style.opacity = String(1 - hide);
+  k.style.transform = `translateY(${y - 820}px) scale(${scale}) rotate(${rot}deg)`;
+  // Блик пробегает по ножу на каждом акценте.
+  const sweepAt = [1.5, 3.4, 13.2].find((s) => t >= s && t < s + 0.7);
+  $("sweep").style.opacity = sweepAt !== undefined ? String(Math.sin(((t - sweepAt) / 0.7) * Math.PI)) : "0";
+  $("sweep").style.transform = `translate(${sweepAt !== undefined ? -500 + ((t - sweepAt) / 0.7) * 1000 : 0}px, ${y - 820}px) rotate(20deg)`;
+
+  $("rays").style.transform = `rotate(${t * 18}deg)`;
+  $("rays").style.opacity = String(0.4 + 0.6 * clamp((t - REVEAL) / 0.3));
+  $("glow").style.opacity = String(0.6 + 0.4 * Math.sin(t * 4) * 0.5 + 0.2);
+  $("flash").style.opacity = t >= REVEAL && t < REVEAL + 0.35 ? String(0.8 * (1 - (t - REVEAL) / 0.35)) : "0";
+
+  // Крючок виден с первого кадра — в ленте нет времени на проявление.
+  $("hook").style.opacity = String(clamp((4.4 - t) / 0.3));
+  $("hook").style.transform = `scale(${1 + 0.05 * Math.sin(t * 7) * clamp((4.4 - t))})`;
+  $("name").style.opacity = String(fade(t, 1.6, 4.5));
+  $("name").style.transform = `translateY(${(1 - ease((t - 1.6) / 0.4)) * 60}px)`;
+
+  $("more").style.opacity = String(fade(t, 4.6, 9.2));
+  [...$("prizes").children].forEach((row, i) => {
+    const s = 5.0 + i * 0.45;
+    const p = back((t - s) / 0.45);
+    row.style.opacity = String(clamp((t - s) / 0.15) * clamp((9.2 - t) / 0.25));
+    row.style.transform = `translateX(${(1 - p) * (i % 2 ? 900 : -900)}px)`;
+  });
+  $("badge").style.opacity = String(fade(t, 7.4, 9.2));
+  $("badge").style.transform = `scale(${back((t - 7.4) / 0.4)}) rotate(-4deg)`;
+
+  $("how").style.opacity = String(fade(t, 9.3, 12.7));
+  ["s1", "s2"].forEach((id, i) => {
+    const s = 9.6 + i * 0.9;
+    $(id).style.opacity = String(clamp((t - s) / 0.2));
+    $(id).style.transform = `scale(${0.6 + 0.4 * back((t - s) / 0.4)})`;
+  });
+
+  $("cta").style.opacity = String(clamp((t - 12.8) / 0.3));
+  $("arrow").style.opacity = String(clamp((t - 13.1) / 0.3));
+  $("arrow").style.transform = `translate(-50%, ${Math.sin(t * 9) * 18}px)`;
+};
+</script>
+</body>
+</html>
