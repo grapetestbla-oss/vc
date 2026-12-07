@@ -1,7 +1,7 @@
 <!doctype html>
 <!--
-  Картинка к посту большого розыгрыша. Нож нарисован здесь же в SVG —
-  своя иллюстрация, а не скриншот скина из игры.
+  Картинка к посту большого розыгрыша. Нож — официальная иконка скина со
+  Steam Community Market, обрезанная по краям (kukri.png).
 -->
 <html lang="ru">
 <head>
@@ -27,7 +27,8 @@
   h1 { font-family: "Russo"; font-weight: 400; font-size: 118px; line-height: 1; margin-top: 14px;
        background: linear-gradient(100deg, #fff3b0, #f5c451 55%, #d49a1a); -webkit-background-clip: text; color: transparent;
        filter: drop-shadow(0 8px 0 rgba(0,0,0,0.5)); }
-  .knife { position: absolute; left: 40px; right: 40px; top: 250px; height: 430px; }
+  .knife { position: absolute; left: 0; right: 0; top: 235px; height: 420px; display: flex; align-items: center; justify-content: center; }
+  .knife img { height: 470px; transform: rotate(-28deg); filter: drop-shadow(0 26px 30px rgba(0,0,0,0.7)) drop-shadow(0 0 40px rgba(245,196,81,0.18)); }
   .name { position: absolute; top: 650px; left: 0; right: 0; text-align: center; }
   .name b { font-family: "Russo"; font-weight: 400; font-size: 56px; }
   .name span { display: block; margin-top: 6px; font-size: 32px; color: #c4ccd8; letter-spacing: 0.04em; }
@@ -50,67 +51,8 @@
 </div>
 <div class="badge">15 ПОБЕДИТЕЛЕЙ</div>
 
-<svg class="knife" viewBox="0 0 1000 430" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <!-- «Городская маскировка»: серая основа, тёмные и светлые пятна. -->
-    <pattern id="camo" width="260" height="200" patternUnits="userSpaceOnUse">
-      <rect width="260" height="200" fill="#8d9298"/>
-      <path d="M10 20 q40 -25 70 5 q25 30 -10 45 q-45 15 -60 -15 z" fill="#3b3f45"/>
-      <path d="M120 10 q50 0 60 30 q5 30 -40 30 q-40 -5 -35 -35 z" fill="#c9cdd2"/>
-      <path d="M190 80 q45 -10 60 25 q10 35 -35 40 q-40 0 -45 -30 z" fill="#2a2d31"/>
-      <path d="M40 110 q35 -20 70 5 q30 30 -5 55 q-40 20 -70 -10 q-20 -30 5 -50 z" fill="#5d6268"/>
-      <path d="M130 120 q30 -15 45 10 q10 25 -20 35 q-35 5 -40 -20 z" fill="#e4e6e9"/>
-      <path d="M0 175 q30 -15 55 5 q10 20 -25 25 q-35 -5 -30 -30 z" fill="#2a2d31"/>
-      <path d="M200 170 q30 -10 50 15 l-5 15 l-55 0 z" fill="#c9cdd2"/>
-      <path d="M95 60 q20 -8 30 8 q5 18 -18 20 q-20 0 -12 -28 z" fill="#2a2d31"/>
-    </pattern>
-    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#fff" stop-opacity="0.35"/>
-      <stop offset="0.45" stop-color="#fff" stop-opacity="0"/>
-      <stop offset="1" stop-color="#000" stop-opacity="0.35"/>
-    </linearGradient>
-    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#f4f6f8"/>
-      <stop offset="1" stop-color="#9aa1a8"/>
-    </linearGradient>
-    <linearGradient id="grip" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#3a3d42"/>
-      <stop offset="1" stop-color="#16181b"/>
-    </linearGradient>
-    <filter id="glow" x="-20%" y="-40%" width="140%" height="180%">
-      <feDropShadow dx="0" dy="22" stdDeviation="18" flood-color="#000" flood-opacity="0.65"/>
-    </filter>
-  </defs>
-  <g filter="url(#glow)" transform="rotate(-8 500 215)">
-    <!-- Клинок кукри: прогиб вперёд, широкое брюхо у острия. -->
-    <path id="blade" d="M330 190
-             C 420 150, 520 120, 620 120
-             C 720 120, 800 140, 860 190
-             C 900 225, 935 265, 960 300
-             C 900 310, 840 300, 790 280
-             C 720 252, 640 240, 560 240
-             C 480 240, 400 245, 330 250 Z" fill="url(#camo)"/>
-    <!-- Подточенная кромка по нижнему краю. -->
-    <path d="M960 300 C 900 310, 840 300, 790 280 C 720 252, 640 240, 560 240 C 480 240, 400 245, 330 250
-             L 330 236 C 400 231, 480 226, 560 226 C 645 226, 725 238, 795 266 C 845 286, 900 296, 945 292 Z" fill="url(#edge)"/>
-    <path d="M330 190 C 420 150, 520 120, 620 120 C 720 120, 800 140, 860 190 C 900 225, 935 265, 960 300
-             C 900 310, 840 300, 790 280 C 720 252, 640 240, 560 240 C 480 240, 400 245, 330 250 Z" fill="url(#shine)"/>
-    <!-- Кадиль — фирменная выемка кукри у основания. -->
-    <path d="M345 250 q8 14 18 0" fill="none" stroke="#1b1d20" stroke-width="5"/>
-    <!-- Гарда и рукоять. -->
-    <rect x="300" y="176" width="34" height="88" rx="8" fill="#b9bec4"/>
-    <rect x="300" y="176" width="34" height="88" rx="8" fill="url(#shine)"/>
-    <path d="M300 192 C 240 186, 160 190, 95 200 C 60 206, 48 222, 55 238 C 62 254, 90 258, 120 252
-             C 180 244, 245 240, 300 246 Z" fill="url(#grip)"/>
-    <g stroke="#55595f" stroke-width="3" opacity="0.8">
-      <line x1="270" y1="194" x2="268" y2="244"/><line x1="235" y1="193" x2="232" y2="244"/>
-      <line x1="200" y1="194" x2="197" y2="246"/><line x1="165" y1="196" x2="162" y2="248"/>
-      <line x1="130" y1="198" x2="128" y2="251"/>
-    </g>
-    <circle cx="72" cy="226" r="16" fill="#b9bec4"/>
-    <circle cx="72" cy="226" r="7" fill="#2a2d31"/>
-  </g>
-</svg>
+<!-- Официальная иконка скина из Steam (★ Kukri Knife | Urban Masked). -->
+<div class="knife"><img src="kukri.png" alt=""></div>
 
 <div class="name">
   <b>Кукри | Городская маскировка</b>
