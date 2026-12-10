@@ -12,10 +12,12 @@
 //! Без адреса сайта в окружении (`VANILLACRAFT_SITE_URL`) мод ничего не делает: одиночная игра
 //! и тестовый сервер без сайта работают как обычно.
 mod site;
+mod states;
 
 use mod_api::{
-    self, Flow, GameMode, Hooks, PlayerCommandEvent, PlayerLoggedInEvent, PlayerLoggedOutEvent,
-    RightClickBlockEvent, ServerChatEvent, ServerHost, ServerTickEvent, Text,
+    self, Flow, GameMode, Hooks, LevelRandomHost, LivingDeathEvent, LivingIncomingDamageEvent,
+    PlayerCommandEvent, PlayerLoggedInEvent, PlayerLoggedOutEvent, RightClickBlockEvent,
+    ServerChatEvent, ServerHost, ServerTickEvent, Text,
 };
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -46,6 +48,13 @@ struct Pending {
 }
 
 static PENDING: Mutex<Option<HashMap<u128, Pending>>> = Mutex::new(None);
+static TICKS: Mutex<u64> = Mutex::new(0);
+/// Строки о военных убийствах: смерть видит хук, а объявить можно только с тика.
+static WAR_LINES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Ждут ответа сайта: засчитано — объявляем всем. Ответы приходят в порядке запросов.
+static KILL_QUEUE: Mutex<std::collections::VecDeque<String>> = Mutex::new(std::collections::VecDeque::new());
+/// Раз в минуту — свежий список государств и отношений.
+const STATES_TICKS: u64 = 20 * 60;
 
 fn pending<R>(f: impl FnOnce(&mut HashMap<u128, Pending>) -> R) -> R {
     let mut guard = PENDING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -242,9 +251,77 @@ impl Hooks for Mod {
         if waiting(event.click.player) { Flow::Cancel } else { Flow::Continue }
     }
 
+    fn living_incoming_damage(&self, _level: &mut dyn LevelRandomHost, event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
+        // Свои и союзники друг друга не ранят — и стрелой тоже: `causing` у стрелы — стрелок.
+        if event.kind != "minecraft:player" || event.source.causing < 0 {
+            return Flow::Continue;
+        }
+        let (Some(victim), Some(attacker)) = (states::name_of(event.entity as u32), states::name_of(event.source.causing as u32)) else {
+            return Flow::Continue;
+        };
+        if victim != attacker && states::friendly(&attacker, &victim) { Flow::Cancel } else { Flow::Continue }
+    }
+
+    fn living_death(&self, _host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flow {
+        if event.kind != "minecraft:player" || event.source.causing < 0 {
+            return Flow::Continue;
+        }
+        let (Some(victim), Some(killer)) = (states::name_of(event.entity), states::name_of(event.source.causing as u32)) else {
+            return Flow::Continue;
+        };
+        if killer != victim && states::relation(&killer, &victim).as_deref() == Some("WAR") {
+            // Считает сайт: военный счёт живёт там же, где у игроков на Paper.
+            site::post("/api/mc/states/kill", serde_json::json!({ "killer": killer, "victim": victim }), site::Purpose::Kill);
+            let line = format!(
+                "⚔ {killer} [{}] убил {victim} [{}]",
+                states::tag_of(&killer).unwrap_or_default(),
+                states::tag_of(&victim).unwrap_or_default()
+            );
+            WAR_LINES.lock().unwrap_or_else(|p| p.into_inner()).push(line);
+        }
+        Flow::Continue
+    }
+
     fn server_tick(&self, host: &mut dyn ServerHost, _event: &mut ServerTickEvent<'_>) {
+        let now = {
+            let mut ticks = TICKS.lock().unwrap_or_else(|p| p.into_inner());
+            *ticks += 1;
+            *ticks
+        };
+        if site::enabled() && (now == 1 || now % STATES_TICKS == 0) {
+            site::get("/api/mc/states", site::Purpose::States);
+        }
+        if now % 20 == 0 {
+            let mut names = HashMap::new();
+            for dimension in ["minecraft:overworld", "minecraft:the_nether", "minecraft:the_end"] {
+                let Some(level) = host.level(dimension) else {
+                    continue;
+                };
+                for player in level.online_players(&*host).unwrap_or_default() {
+                    if let Some(name) = player.name(&*host) {
+                        names.insert(player.entity().id(), name);
+                    }
+                }
+            }
+            states::remember_names(names);
+        }
+        let lines: Vec<String> = std::mem::take(&mut *WAR_LINES.lock().unwrap_or_else(|p| p.into_inner()));
+        KILL_QUEUE.lock().unwrap_or_else(|p| p.into_inner()).extend(lines);
         for reply in site::drain() {
             match reply.purpose {
+                site::Purpose::States => {
+                    if let Some(json) = &reply.json {
+                        states::apply(json);
+                    }
+                }
+                site::Purpose::Kill => {
+                    let counted = reply.json.as_ref().and_then(|j| j.get("counted")).and_then(|v| v.as_bool()) == Some(true);
+                    if counted && let Some(line) = KILL_QUEUE.lock().unwrap_or_else(|p| p.into_inner()).pop_front() {
+                        let _ = host.commands().run_command(&format!("tellraw @a {{\"text\":\"{}\",\"color\":\"red\"}}", line.replace('"', "'")));
+                    } else if !counted {
+                        KILL_QUEUE.lock().unwrap_or_else(|p| p.into_inner()).pop_front();
+                    }
+                }
                 site::Purpose::Exists { player } => {
                     let registered = reply.json.as_ref().and_then(|j| j.get("registered")).and_then(|v| v.as_bool());
                     if registered == Some(false) {

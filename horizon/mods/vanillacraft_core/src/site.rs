@@ -10,12 +10,16 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Mutex, OnceLock};
 
 /// Чей это ответ и что с ним делать.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Purpose {
     /// Есть ли у ника аккаунт — до первого ввода пароля.
     Exists { player: u128 },
     Login { player: u128 },
     TwoFactor { player: u128 },
+    /// Кто в каком государстве и кто с кем воюет.
+    States,
+    /// Убийство на войне: засчитано ли.
+    Kill,
 }
 
 struct Request {
