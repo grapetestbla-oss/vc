@@ -1,6 +1,6 @@
 id = "vanillacraft_war"
 name = "VanillaCraft: война"
-version = "0.1.0"
+version = "0.2.0"
 description = "Взрывы, пушки и ракеты сервера VanillaCraft: огненный шар, гриб, ударная волна и настоящие воронки — у каждого игрока на сервере, а не только в одиночной игре. Основа — Realistic TNT (stealer0002, MIT)."
 authors = ["VanillaCraft", "stealer0002 (Realistic TNT)"]
 license = "MIT"

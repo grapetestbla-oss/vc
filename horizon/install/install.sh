@@ -9,6 +9,7 @@
 # Что делает: ставит сборку Horizon, под которую написаны наши моды, готовит её из вашего
 # Minecraft, заводит экземпляр «VanillaCraft», ставит мод войны с GitHub, собирает его и
 # добавляет сервер в список «Сетевая игра». Ваши обычные миры и экземпляры не трогает.
+# Повторный запуск обновляет мод до свежей версии с той же ветки.
 set -euo pipefail
 
 VERSION="${HORIZON_VERSION:-nightly-2026-11-22-f1bb66f}"
@@ -47,3 +48,5 @@ horizon-launcher multiplayer add "$SERVER" --name "VanillaCraft" --instance "$IN
 step "Готово"
 echo "Запуск: horizon-launcher play --instance \"$INSTANCE\""
 echo "В игре: /login <пароль от vanillacraft.click>"
+echo "Обновить мод — запустить этот скрипт ещё раз. Не «mods update-github»: он уводит мод"
+echo "на основную ветку репозитория, где модов Horizon нет."

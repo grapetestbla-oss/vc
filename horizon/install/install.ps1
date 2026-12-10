@@ -42,3 +42,5 @@ horizon-launcher multiplayer add $Server --name "VanillaCraft" --instance $Insta
 Step "Готово"
 Write-Host "Запуск: horizon-launcher play --instance `"$Instance`""
 Write-Host "В игре: /login <пароль от vanillacraft.click>"
+Write-Host "Обновить мод — запустить этот скрипт ещё раз. Не «mods update-github»: он уводит мод"
+Write-Host "на основную ветку репозитория, где модов Horizon нет."
