@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "key": {
+    "I": "minecraft:iron_block",
+    "T": "vanillacraft_war:tnt_x100",
+    "F": "minecraft:fire_charge"
+  },
+  "pattern": [
+    " I ",
+    "ITI",
+    "IFI"
+  ],
+  "result": {
+    "id": "vanillacraft_war:missile",
+    "count": 1
+  }
+}

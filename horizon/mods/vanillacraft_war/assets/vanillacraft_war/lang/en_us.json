@@ -7,5 +7,10 @@
   "block.vanillacraft_war.tnt_x100000": "TNT x100,000",
   "block.vanillacraft_war.tnt_x1000000": "TNT x1,000,000",
   "item.vanillacraft_war.detonator": "Remote Detonator",
-  "itemGroup.vanillacraft_war.tnt": "Realistic TNT"
+  "itemGroup.vanillacraft_war.tnt": "VanillaCraft: TNT",
+  "block.vanillacraft_war.cannon": "Cannon",
+  "item.vanillacraft_war.shell": "Cannon Shell",
+  "block.vanillacraft_war.missile_silo": "Missile Silo",
+  "item.vanillacraft_war.missile": "Missile",
+  "itemGroup.vanillacraft_war.war": "VanillaCraft: War"
 }

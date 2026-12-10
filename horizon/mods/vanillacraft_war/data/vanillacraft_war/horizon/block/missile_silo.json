@@ -1,0 +1,8 @@
+{
+  "template": "minecraft:obsidian",
+  "properties": {
+    "hardness": 30.0,
+    "sounds": "minecraft:stone"
+  },
+  "item": true
+}

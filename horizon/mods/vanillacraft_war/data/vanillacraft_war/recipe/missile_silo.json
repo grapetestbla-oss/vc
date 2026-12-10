@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "key": {
+    "O": "minecraft:obsidian",
+    "D": "minecraft:dispenser"
+  },
+  "pattern": [
+    "OOO",
+    "ODO",
+    "OOO"
+  ],
+  "result": {
+    "id": "vanillacraft_war:missile_silo",
+    "count": 1
+  }
+}

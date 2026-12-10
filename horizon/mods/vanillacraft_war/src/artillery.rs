@@ -1,0 +1,327 @@
+//! Артиллерия VanillaCraft: пушка и ракеты.
+//!
+//! **Пушка** (`vanillacraft_war:cannon`) — блок. ПКМ по ней со снарядом в руке выпускает ядро
+//! туда, куда смотрит игрок. Ядро — заряженный TNT с весом в несколько TNT: летит по дуге, а
+//! на земле (или ударившись в стену) рвётся сразу. Взрыв идёт обычным путём мода — с огненным
+//! шаром, ударной волной и воронкой, — потому что ядро записано в `lit_worth` со своим весом.
+//!
+//! **Ракета** (`vanillacraft_war:missile`) запускается из ракетной шахты командой
+//! `/missile <x> <z>`: игрок стоит у шахты с ракетой в руке. Полёт считает сервер сам — по
+//! дуге, со следом огня и дыма там, где рядом есть игроки, — а не гонит сущность через
+//! выгруженные чанки: до цели может быть пара тысяч блоков. У цели чанк держится загруженным,
+//! пока ракета не взорвётся.
+use mod_api::{
+    Command, CommandArgumentValue, CommandSource, Flow, Hand, Host, InteractionResult, LevelRef,
+    RegisterCommandsEvent, RunModCommandEvent, ServerHost, SoundSource, Text, UseItemOnEvent,
+};
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+pub(crate) const CANNON_ID: &str = "vanillacraft_war:cannon";
+pub(crate) const SHELL_ID: &str = "vanillacraft_war:shell";
+pub(crate) const SILO_ID: &str = "vanillacraft_war:missile_silo";
+pub(crate) const MISSILE_ID: &str = "vanillacraft_war:missile";
+
+/// Вес ядра в TNT: воронка в пару блоков, заметная ударная волна, но не гриб.
+const SHELL_WORTH: u64 = 6;
+/// Скорость ядра на вылете, блоков за тик: около 60 блоков полёта при выстреле под 45°.
+const SHELL_SPEED: f64 = 2.4;
+/// Сколько тиков пушка остывает после выстрела.
+const CANNON_COOLDOWN: u32 = 50;
+/// Сколько тиков ядро может лететь, прежде чем мод взорвёт его сам (улетело в небо или в воду).
+const SHELL_MAX_TICKS: u32 = 300;
+
+/// Вес ракеты в TNT: гриб и ударная волна на сотню блоков.
+const MISSILE_WORTH: u64 = 2_000;
+/// Как далеко от шахты может стоять игрок, запускающий ракету.
+const SILO_REACH: i32 = 6;
+/// Ракета летит не дальше и не ближе этого.
+const MISSILE_MIN: f64 = 64.0;
+const MISSILE_MAX: f64 = 4_000.0;
+/// Скорость ракеты по земле, блоков за тик (60 м/с): ракета на 2000 блоков летит ~33 секунды —
+/// у цели успевают её услышать и увидеть.
+const MISSILE_SPEED: f64 = 3.0;
+/// Как высоко поднимается дуга: доля дальности, но не выше потолка мира.
+const ARC: f64 = 0.22;
+const ARC_MAX: f64 = 250.0;
+
+struct Shell {
+    id: u32,
+    dimension: String,
+    ticks: u32,
+}
+
+struct Missile {
+    dimension: String,
+    from: [f64; 3],
+    to: [f64; 2],
+    ticks: u32,
+    flight: u32,
+    by: String,
+}
+
+static SHELLS: Mutex<Vec<Shell>> = Mutex::new(Vec::new());
+static MISSILES: Mutex<Vec<Missile>> = Mutex::new(Vec::new());
+/// Пушка → тик, до которого она остывает. Ключ — измерение и позиция блока.
+static COOLDOWNS: Mutex<Option<HashMap<(String, [i32; 3]), u64>>> = Mutex::new(None);
+static TICK: Mutex<u64> = Mutex::new(0);
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+// ─────────────────────────────────── пушка ───────────────────────────────────
+
+pub(crate) struct Cannon;
+
+#[mod_api::horizon_part]
+impl mod_api::BlockPart for Cannon {
+    fn use_item_on(&self, host: &mut dyn ServerHost, event: &mut UseItemOnEvent<'_>) -> Option<InteractionResult> {
+        let stack = event.click.stack?;
+        if stack.item().id(&*host) != SHELL_ID {
+            return None;
+        }
+        let player = host.player(event.click.player)?;
+        let level = player.level(&*host)?;
+        let dimension = super::level_name(&*host, level);
+        let pos = event.click.pos;
+        let now = *lock(&TICK);
+        {
+            let mut guard = lock(&COOLDOWNS);
+            let cooldowns = guard.get_or_insert_with(HashMap::new);
+            if cooldowns.get(&(dimension.clone(), pos)).is_some_and(|&until| until > now) {
+                let _ = player.action_bar(host, Text::literal("Пушка остывает…"));
+                return Some(InteractionResult::Fail);
+            }
+            cooldowns.insert((dimension.clone(), pos), now + u64::from(CANNON_COOLDOWN));
+        }
+        let aim = player.entity().view_vector(&*host).unwrap_or([0.0, 0.5, 1.0]);
+        let len = (aim[0] * aim[0] + aim[1] * aim[1] + aim[2] * aim[2]).sqrt().max(1e-6);
+        let dir = [aim[0] / len, aim[1] / len, aim[2] / len];
+        // Ядро вылетает из ствола над блоком, а не из самого блока: иначе рвётся сразу.
+        let muzzle = [
+            f64::from(pos[0]) + 0.5 + dir[0] * 1.3,
+            f64::from(pos[1]) + 1.2 + dir[1] * 1.3,
+            f64::from(pos[2]) + 0.5 + dir[2] * 1.3,
+        ];
+        let Some(id) = super::summon_charge(host, &dimension, muzzle, SHELL_WORTH, SHELL_MAX_TICKS as i32 + 20, "minecraft:coal_block") else {
+            let _ = player.action_bar(host, Text::literal("Выстрел не удался"));
+            return Some(InteractionResult::Fail);
+        };
+        if let Some(entity) = host.entity(id) {
+            let velocity = [dir[0] * SHELL_SPEED, dir[1] * SHELL_SPEED, dir[2] * SHELL_SPEED];
+            let _ = entity.set_velocity(host, velocity);
+        }
+        lock(&SHELLS).push(Shell { id, dimension: dimension.clone(), ticks: 0 });
+
+        // Вспышка и дым у ствола, отдача по звуку.
+        super::muzzle_flash(host, level, muzzle);
+        let _ = player.play_sound(host, "minecraft:entity.generic.explode", SoundSource::Blocks, 1.4, 1.7);
+
+        if !player.has_infinite_materials(&*host).unwrap_or(false)
+            && let Some(living) = host.living(player.entity())
+        {
+            let _ = living.set_hand_item(host, event.click.hand, stack.clone().shrink(1));
+        }
+        Some(InteractionResult::Success)
+    }
+}
+
+// ─────────────────────────────────── ракеты ───────────────────────────────────
+
+pub(crate) fn register(event: &mut RegisterCommandsEvent<'_>) {
+    event.commands.push(Command::new("missile <x:integer> <z:integer>"));
+}
+
+pub(crate) fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flow {
+    if event.command.literals != ["missile"] {
+        return Flow::Continue;
+    }
+    let reply = match launch(host, event) {
+        Ok(text) | Err(text) => text,
+    };
+    let _ = host.commands().feedback(Text::literal(reply));
+    Flow::Cancel
+}
+
+fn launch(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> Result<String, String> {
+    let CommandSource::Player { player, .. } = event.source else {
+        return Err("Ракету запускает игрок у ракетной шахты.".into());
+    };
+    let (Some(CommandArgumentValue::Integer(x)), Some(CommandArgumentValue::Integer(z))) =
+        (event.command.argument("x"), event.command.argument("z"))
+    else {
+        return Err("Цель: /missile <x> <z>".into());
+    };
+    let (x, z) = (f64::from(*x) + 0.5, f64::from(*z) + 0.5);
+    let level = player.level(&*host).ok_or("Мир игрока недоступен.")?;
+    let dimension = super::level_name(&*host, level);
+    let at = player.entity().position(&*host).ok_or("Нет позиции игрока.")?;
+    let silo = find_silo(&*host, level, at).ok_or("Нужно стоять у ракетной шахты (6 блоков).")?;
+
+    let living = host.living(player.entity()).ok_or("Игрок недоступен.")?;
+    let stack = living.hand_item(&*host, Hand::Main).filter(|s| s.item().id(&*host) == MISSILE_ID);
+    let stack = stack.ok_or("Возьмите ракету в правую руку.")?;
+
+    let from = [f64::from(silo[0]) + 0.5, f64::from(silo[1]) + 1.5, f64::from(silo[2]) + 0.5];
+    let distance = ((x - from[0]).powi(2) + (z - from[2]).powi(2)).sqrt();
+    if distance < MISSILE_MIN {
+        return Err(format!("Слишком близко: ракета летит от {} блоков.", MISSILE_MIN as i32));
+    }
+    if distance > MISSILE_MAX {
+        return Err(format!("Слишком далеко: не дальше {} блоков.", MISSILE_MAX as i32));
+    }
+    if !player.has_infinite_materials(&*host).unwrap_or(false) {
+        let _ = living.set_hand_item(host, Hand::Main, stack.shrink(1));
+    }
+    let flight = (distance / MISSILE_SPEED).ceil().max(40.0) as u32;
+    let by = player.name(&*host).unwrap_or_default();
+    // Чанк цели держим загруженным до взрыва: иначе ракета «прилетит» в пустоту.
+    let (cx, cz) = ((x.floor() as i32) >> 4, (z.floor() as i32) >> 4);
+    let _ = host
+        .commands()
+        .run_command(&format!("execute in {dimension} run forceload add {} {}", cx * 16, cz * 16));
+    lock(&MISSILES).push(Missile { dimension: dimension.clone(), from, to: [x, z], ticks: 0, flight, by: by.clone() });
+
+    super::muzzle_flash(host, level, from);
+    let [fx, fy, fz] = from;
+    let _ = host.commands().run_command(&format!(
+        "execute in {dimension} run playsound minecraft:entity.wither.shoot block @a {fx} {fy} {fz} 4 0.5"
+    ));
+    let line = format!("🚀 {by} запустил ракету на {} {} — подлёт {} с", x as i64, z as i64, flight / 20);
+    let _ = host.commands().run_command(&format!("tellraw @a {{\"text\":\"{}\",\"color\":\"red\"}}", line.replace('"', "'")));
+    Ok(format!("Ракета запущена. До цели {} блоков.", distance as i64))
+}
+
+/// Ближайшая ракетная шахта в кубе `SILO_REACH` вокруг игрока.
+fn find_silo(host: &dyn Host, level: LevelRef, at: [f64; 3]) -> Option<[i32; 3]> {
+    let base = [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32];
+    let mut best: Option<([i32; 3], i32)> = None;
+    for dx in -SILO_REACH..=SILO_REACH {
+        for dy in -3..=3 {
+            for dz in -SILO_REACH..=SILO_REACH {
+                let pos = [base[0] + dx, base[1] + dy, base[2] + dz];
+                if super::block_at(host, level, pos) == SILO_ID {
+                    let d = dx * dx + dy * dy + dz * dz;
+                    if best.is_none_or(|(_, b)| d < b) {
+                        best = Some((pos, d));
+                    }
+                }
+            }
+        }
+    }
+    best.map(|(pos, _)| pos)
+}
+
+/// Точка ракеты на тике `t` полёта: прямая по земле и парабола по высоте.
+fn missile_at(m: &Missile, t: f64) -> [f64; 3] {
+    let k = (t / f64::from(m.flight)).clamp(0.0, 1.0);
+    let x = m.from[0] + (m.to[0] - m.from[0]) * k;
+    let z = m.from[2] + (m.to[1] - m.from[2]) * k;
+    let distance = ((m.to[0] - m.from[0]).powi(2) + (m.to[1] - m.from[2]).powi(2)).sqrt();
+    let peak = (distance * ARC).min(ARC_MAX);
+    let y = m.from[1] + 4.0 * peak * k * (1.0 - k);
+    [x, y, z]
+}
+
+// ─────────────────────────────── тик уровня ───────────────────────────────────
+
+/// Каждый тик уровня: ядра, долетевшие до земли, рвутся; ракеты летят и падают.
+pub(crate) fn tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) {
+    if dimension == "minecraft:overworld" {
+        *lock(&TICK) += 1;
+    }
+    tick_shells(host, dimension);
+    tick_missiles(host, level, dimension);
+}
+
+fn tick_shells(host: &mut dyn ServerHost, dimension: &str) {
+    let mine: Vec<(u32, u32)> = {
+        let mut all = lock(&SHELLS);
+        for shell in all.iter_mut().filter(|s| s.dimension == dimension) {
+            shell.ticks += 1;
+        }
+        all.iter().filter(|s| s.dimension == dimension).map(|s| (s.id, s.ticks)).collect()
+    };
+    let mut done = Vec::new();
+    for (id, ticks) in mine {
+        let Some(entity) = host.entity(id) else {
+            done.push(id);
+            continue;
+        };
+        let landed = entity.on_ground(&*host).unwrap_or(false);
+        let speed = entity.velocity(&*host).map_or(1.0, |v| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt());
+        // На земле, упёрлось в стену (скорость упала) или летит слишком долго — рвётся сразу.
+        if ticks > 2 && (landed || speed < 0.15) || ticks >= SHELL_MAX_TICKS {
+            let _ = entity.set_fuse(host, 1);
+            done.push(id);
+        } else if let Some(pos) = entity.position(&*host) {
+            super::trail(host, dimension, pos);
+        }
+    }
+    lock(&SHELLS).retain(|s| !done.contains(&s.id));
+}
+
+fn tick_missiles(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) {
+    let mut arrived = Vec::new();
+    let flying: Vec<([f64; 3], [f64; 3])> = {
+        let mut all = lock(&MISSILES);
+        let mut points = Vec::new();
+        for m in all.iter_mut().filter(|m| m.dimension == dimension) {
+            m.ticks += 1;
+            let now = missile_at(m, f64::from(m.ticks));
+            let before = missile_at(m, f64::from(m.ticks.saturating_sub(1)));
+            points.push((before, now));
+            if m.ticks >= m.flight {
+                arrived.push((m.to, m.by.clone()));
+            }
+        }
+        all.retain(|m| !(m.dimension == dimension && m.ticks >= m.flight));
+        points
+    };
+    // След: огонь и дым по отрезку пути за этот тик. Частицы уходят только игрокам рядом —
+    // `send_particles` сам режет по дальности, так что дальний полёт ничего не стоит.
+    for (a, b) in flying {
+        for step in 0..4 {
+            let k = f64::from(step) / 4.0;
+            let p = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+            super::rocket_trail(host, level, p);
+        }
+    }
+    for (to, by) in arrived {
+        let x = to[0];
+        let z = to[1];
+        let column = (x.floor() as i32, z.floor() as i32);
+        let ground = host
+            .surface_heights(dimension, &[column], mod_api::Heightmap::MotionBlocking)
+            .ok()
+            .and_then(|heights| heights.first().copied().flatten())
+            .map_or(64.0, f64::from);
+        let at = [x, ground + 0.5, z];
+        if super::summon_charge(host, dimension, at, MISSILE_WORTH, 1, "minecraft:tnt").is_none() {
+            // Чанк так и не загрузился — рвём обычным взрывом мира, чтобы ракета не пропала молча.
+            let _ = level.explode(
+                host,
+                None,
+                at,
+                24.0,
+                true,
+                mod_api::ExplosionInteraction::Tnt,
+                mod_api::ExplosionSettings::default(),
+            );
+        }
+        let _ = host.commands().run_command(&format!(
+            "execute in {dimension} run forceload remove {} {}",
+            ((x.floor() as i32) >> 4) * 16,
+            ((z.floor() as i32) >> 4) * 16
+        ));
+        let line = format!("💥 Ракета {by} упала на {} {}", x as i64, z as i64);
+        let _ = host.commands().run_command(&format!("tellraw @a {{\"text\":\"{}\",\"color\":\"gold\"}}", line.replace('"', "'")));
+    }
+}
+
+/// Плагину и другим модулям: есть ли у игрока что-то в полёте (для будущих правил войны).
+#[allow(dead_code)]
+pub(crate) fn missiles_in_flight() -> usize {
+    lock(&MISSILES).len()
+}

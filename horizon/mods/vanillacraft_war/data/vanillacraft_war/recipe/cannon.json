@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "key": {
+    "I": "minecraft:iron_block",
+    "L": "minecraft:dark_oak_log",
+    "P": "minecraft:dark_oak_planks"
+  },
+  "pattern": [
+    "  I",
+    "LIL",
+    "PLP"
+  ],
+  "result": {
+    "id": "vanillacraft_war:cannon",
+    "count": 1
+  }
+}

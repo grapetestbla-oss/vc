@@ -24,6 +24,7 @@
 //! from process memory, so they work in single player and for the host of a LAN game, not for
 //! guests or on a dedicated server. The countdown over the hotbar is sent by the server, so every
 //! player sees it. Particles reach 32 blocks, as vanilla's do.
+mod artillery;
 mod command;
 mod config;
 mod destruction;
@@ -759,13 +760,20 @@ impl Hooks for Mod {
         let _ = VALUED_KEYS.set(keys);
         let detonator_key = registrar.item_key(detonator::DETONATOR_ID);
         registrar.item_part(detonator_key, detonator::Detonator);
+        // Пушка VanillaCraft: ПКМ со снарядом стреляет.
+        let cannon_key = registrar.block_key(artillery::CANNON_ID);
+        registrar.block_part(cannon_key, artillery::Cannon);
     }
 
     fn register_commands(&self, _host: &mut dyn ServerHost, event: &mut mod_api::RegisterCommandsEvent<'_>) {
         command::register(event);
+        artillery::register(event);
     }
 
     fn run_mod_command(&self, host: &mut dyn ServerHost, event: &mut mod_api::RunModCommandEvent<'_>) -> Flow {
+        if artillery::run(host, event) == Flow::Cancel {
+            return Flow::Cancel;
+        }
         command::run(host, event)
     }
 
@@ -1067,6 +1075,7 @@ impl Hooks for Mod {
         if tps.is_finite() && tps > 0.0 {
             SERVER_TPS.store(tps.to_bits(), Ordering::Relaxed);
         }
+        artillery::tick(host, level, &dimension);
         refresh_lit_worth(host, &dimension);
         light_queued(host, level, &dimension);
         follow_fuses(host, level, &dimension);
@@ -1569,13 +1578,50 @@ fn light(host: &mut dyn ServerHost, level: LevelRef, dimension: &str, cell: [i32
     Some(id)
 }
 
+/// Заряд артиллерии VanillaCraft: заряженный TNT с весом `worth` TNT и фитилём `fuse`, на вид —
+/// блок `look`. Вес записан в `lit_worth`, поэтому его взрыв идёт обычным путём мода: огненный
+/// шар, ударная волна, воронка нужного размера. None — игра не дала его поставить.
+pub(crate) fn summon_charge(host: &mut dyn ServerHost, dimension: &str, at: [f64; 3], worth: u64, fuse: i32, look: &str) -> Option<u32> {
+    let mut nbt = Compound::new();
+    nbt.insert("fuse".into(), Tag::Short(fuse.clamp(1, i32::from(i16::MAX)) as i16));
+    nbt.insert("block_state".into(), Tag::String(look.into()));
+    let id = host.summon("minecraft:tnt", dimension, at, nbt)?;
+    lit_worth(|all| {
+        if all.len() > 4096 {
+            all.clear();
+        }
+        all.insert(id, LitWorth { worth, pos: at, dimension: dimension.to_owned(), gone: false });
+    });
+    Some(id)
+}
+
+/// Вспышка, огонь и дым у ствола пушки или у шахты при пуске.
+pub(crate) fn muzzle_flash(host: &mut dyn ServerHost, level: LevelRef, at: [f64; 3]) {
+    emit(host, level, Puff::new(Particle::Flash, at, [0.0; 3], 0.0, 1));
+    emit(host, level, Puff::new(Particle::Flame, at, [0.3; 3], 0.08, 24));
+    emit(host, level, Puff::new(Particle::LargeSmoke, at, [0.4; 3], 0.06, 30));
+}
+
+/// Дымный след летящего ядра.
+pub(crate) fn trail(host: &mut dyn ServerHost, dimension: &str, at: [f64; 3]) {
+    if let Some(level) = host.level(dimension) {
+        emit(host, level, Puff::new(Particle::Smoke, at, [0.05; 3], 0.01, 3));
+    }
+}
+
+/// След ракеты: огонь из сопла и густой столб дыма за ним.
+pub(crate) fn rocket_trail(host: &mut dyn ServerHost, level: LevelRef, at: [f64; 3]) {
+    emit(host, level, Puff::new(Particle::Flame, at, [0.15; 3], 0.02, 4));
+    emit(host, level, Puff::new(Particle::CampfireSignalSmoke, at, [0.2; 3], 0.01, 2));
+}
+
 /// The block at `pos` of `level`, by name (`minecraft:tnt`); empty where it can't be read.
-fn block_at(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> String {
+pub(crate) fn block_at(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> String {
     level.block(host, pos).map(|key| key.id(host)).unwrap_or_default()
 }
 
 /// The name of `level` (`minecraft:overworld`).
-fn level_name(host: &dyn Host, level: LevelRef) -> String {
+pub(crate) fn level_name(host: &dyn Host, level: LevelRef) -> String {
     level.dimension().id(host).unwrap_or_default()
 }
 

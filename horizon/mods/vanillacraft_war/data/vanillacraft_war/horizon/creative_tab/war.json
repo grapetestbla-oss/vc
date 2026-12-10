@@ -1,0 +1,10 @@
+{
+  "title": "itemGroup.vanillacraft_war.war",
+  "icon": "vanillacraft_war:missile",
+  "items": [
+    "vanillacraft_war:cannon",
+    "vanillacraft_war:shell",
+    "vanillacraft_war:missile_silo",
+    "vanillacraft_war:missile"
+  ]
+}
