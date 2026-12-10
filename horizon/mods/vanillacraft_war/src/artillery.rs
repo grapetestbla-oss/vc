@@ -284,6 +284,41 @@ fn find_silo(host: &dyn Host, level: LevelRef, at: [f64; 3]) -> Option<[i32; 3]>
     best.map(|(pos, _)| pos)
 }
 
+/// За сколько до удара поднимается тревога и на сколько блоков от цели её слышно.
+const ALARM_TICKS: u32 = 20 * 10;
+const ALARM_RADIUS: f64 = 160.0;
+
+/// Тревога — один раз за полёт: за `ALARM_TICKS` до удара, а у короткого полёта — сразу на старте.
+fn warn_now(ticks: u32, flight: u32) -> bool {
+    if flight <= ALARM_TICKS { ticks == 1 } else { ticks == flight - ALARM_TICKS }
+}
+
+/// Ракетная тревога: крупная надпись и рог у тех, кто стоит рядом с целью. Десяти секунд
+/// хватает, чтобы добежать до подвала или отбежать от воронки, — в этом смысл тревоги.
+fn alarm(host: &mut dyn ServerHost, level: LevelRef, to: [f64; 2], seconds: u32) {
+    let near: Vec<String> = level
+        .online_players(&*host)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|p| {
+            let at = p.entity().position(&*host)?;
+            let d = ((at[0] - to[0]).powi(2) + (at[2] - to[1]).powi(2)).sqrt();
+            if d <= ALARM_RADIUS { p.name(&*host) } else { None }
+        })
+        .collect();
+    for name in near {
+        let commands = [
+            "title {name} times 5 60 15".to_owned(),
+            "title {name} title {\"text\":\"⚠ РАКЕТНАЯ ТРЕВОГА\",\"color\":\"red\",\"bold\":true}".to_owned(),
+            format!("title {{name}} subtitle {{\"text\":\"Удар через {seconds} с — в укрытие\",\"color\":\"gold\"}}"),
+            "execute as {name} at @s run playsound minecraft:item.goat_horn.sound.7 master @s ~ ~ ~ 1 0.8".to_owned(),
+        ];
+        for line in commands {
+            let _ = host.commands().run_command(&line.replace("{name}", &name));
+        }
+    }
+}
+
 /// Точка ракеты на тике `t` полёта: прямая по земле и парабола по высоте.
 fn missile_at(m: &Missile, t: f64) -> [f64; 3] {
     let k = (t / f64::from(m.flight)).clamp(0.0, 1.0);
@@ -422,6 +457,8 @@ fn tick_missiles(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) {
     let mut arrived = Vec::new();
     // Снижающиеся ракеты: (номер, точка, цель, кто запустил) — их может встретить ПВО.
     let mut falling = Vec::new();
+    // Ракеты, о которых пора предупредить тех, кто у цели: (цель, секунд до удара).
+    let mut alarms = Vec::new();
     let flying: Vec<([f64; 3], [f64; 3])> = {
         let mut all = lock(&MISSILES);
         let mut points = Vec::new();
@@ -430,6 +467,9 @@ fn tick_missiles(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) {
             let now = missile_at(m, f64::from(m.ticks));
             let before = missile_at(m, f64::from(m.ticks.saturating_sub(1)));
             points.push((before, now));
+            if warn_now(m.ticks, m.flight) {
+                alarms.push((m.to, (m.flight - m.ticks).div_ceil(20)));
+            }
             if m.ticks >= m.flight {
                 arrived.push((m.to, m.by.clone()));
             } else if m.ticks * 2 >= m.flight {
@@ -440,6 +480,9 @@ fn tick_missiles(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) {
         all.retain(|m| !(m.dimension == dimension && m.ticks >= m.flight));
         points
     };
+    for (to, seconds) in alarms {
+        alarm(host, level, to, seconds);
+    }
     let now = *lock(&TICK);
     for (id, at, to, by) in falling {
         if !super::air_defense::intercept(host, level, dimension, at, now) {
@@ -528,6 +571,16 @@ mod tests {
         let far = flight([3900.5, 0.5]);
         let top = missile_at(&far, f64::from(far.flight) / 2.0);
         assert!(top[1] <= 70.0 + ARC_MAX + 1e-9, "{top:?}");
+    }
+
+    #[test]
+    fn alarm_sounds_once_ten_seconds_before_impact() {
+        let flight = 600;
+        let rang: Vec<u32> = (1..=flight).filter(|&t| warn_now(t, flight)).collect();
+        assert_eq!(rang, vec![flight - ALARM_TICKS]);
+        // Короткий полёт — тревога сразу, на первом тике.
+        let rang: Vec<u32> = (1..=60).filter(|&t| warn_now(t, 60)).collect();
+        assert_eq!(rang, vec![1]);
     }
 
     #[test]
