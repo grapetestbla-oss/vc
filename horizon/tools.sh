@@ -29,6 +29,14 @@ rustup target list --installed 2>/dev/null | grep -q wasm32-unknown-unknown || r
 if [ "${1:-}" = "check" ]; then
   for mod in "$HERE"/mods/*/; do
     echo "==> $(basename "$mod")"
-    (cd "$mod" && "$TOOL" horizon-mod check && cargo test --quiet)
+    # Cargo.lock мода — замок лаунчера (native-lock). Локальный cargo с полной SDK в .horizon/
+    # дописывает в него лишние крейты; возвращаем замок как был, даже если проверка упала.
+    saved="$(mktemp)"
+    cp "$mod/Cargo.lock" "$saved"
+    status=0
+    (cd "$mod" && "$TOOL" horizon-mod check && cargo test --quiet) || status=$?
+    cp "$saved" "$mod/Cargo.lock"
+    rm -f "$saved"
+    [ "$status" -eq 0 ] || exit "$status"
   done
 fi
