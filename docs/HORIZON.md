@@ -62,6 +62,18 @@ bash horizon/tools.sh check     # cargo horizon-mod check и cargo test для �
 Перед первой сборкой лаунчером у модов с зависимостями crates.io (ureq, serde_json) нужен замок
 зависимостей лаунчера: `horizon-launcher native-lock horizon/mods/<мод> --update-lock`.
 
+## Игроку: установка
+
+`horizon/install/install.sh` (Linux, macOS) и `horizon/install/install.ps1` (Windows) поверх
+лаунчера Horizon: ставят сборку `nightly-2026-11-22-f1bb66f`, готовят её из Minecraft игрока,
+заводят экземпляр «VanillaCraft», ставят мод войны прямо из этого репозитория
+(`mods add-github …/tree/<ветка> --mod vanillacraft_war`), собирают его и добавляют сервер в
+«Сетевую игру». Адрес сервера — `VANILLACRAFT_SERVER` (по умолчанию
+`horizon.vanillacraft.click`, DNS-запись ещё не заведена).
+
+Проверено в облачной сессии: установка сборки, экземпляр, мод с GitHub и сервер в списке
+работают; подготовка ресурсов — только на машине с купленным Minecraft.
+
 ## Сервер
 
 Выделенный сервер Horizon с нативными модами — экспорт движка:
