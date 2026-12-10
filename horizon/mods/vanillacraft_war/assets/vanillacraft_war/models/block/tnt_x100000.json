@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "side": "vanillacraft_war:block/tnt_x100000_side",
+    "top": "vanillacraft_war:block/tnt_x100000_top",
+    "bottom": "vanillacraft_war:block/tnt_x100000_bottom"
+  }
+}

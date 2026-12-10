@@ -1,0 +1,15 @@
+{
+  "title": "itemGroup.vanillacraft_war.tnt",
+  "icon": "vanillacraft_war:tnt_x1000000",
+  "items": [
+    "minecraft:tnt",
+    "vanillacraft_war:detonator",
+    "vanillacraft_war:tnt_x2",
+    "vanillacraft_war:tnt_x10",
+    "vanillacraft_war:tnt_x100",
+    "vanillacraft_war:tnt_x1000",
+    "vanillacraft_war:tnt_x10000",
+    "vanillacraft_war:tnt_x100000",
+    "vanillacraft_war:tnt_x1000000"
+  ]
+}

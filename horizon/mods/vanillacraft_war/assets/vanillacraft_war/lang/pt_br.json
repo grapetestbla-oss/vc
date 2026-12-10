@@ -1,0 +1,11 @@
+{
+  "block.vanillacraft_war.tnt_x2": "TNT x2",
+  "block.vanillacraft_war.tnt_x10": "TNT x10",
+  "block.vanillacraft_war.tnt_x100": "TNT x100",
+  "block.vanillacraft_war.tnt_x1000": "TNT x1.000",
+  "block.vanillacraft_war.tnt_x10000": "TNT x10.000",
+  "block.vanillacraft_war.tnt_x100000": "TNT x100.000",
+  "block.vanillacraft_war.tnt_x1000000": "TNT x1.000.000",
+  "item.vanillacraft_war.detonator": "Detonador remoto",
+  "itemGroup.vanillacraft_war.tnt": "TNT realista"
+}

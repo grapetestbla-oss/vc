@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "redstone",
+  "ingredients": [
+    "vanillacraft_war:tnt_x10",
+    "vanillacraft_war:tnt_x10",
+    "vanillacraft_war:tnt_x10",
+    "vanillacraft_war:tnt_x10",
+    "vanillacraft_war:tnt_x10",
+    "vanillacraft_war:tnt_x10",
+    "vanillacraft_war:tnt_x10",
+    "vanillacraft_war:tnt_x10",
+    "vanillacraft_war:tnt_x10"
+  ],
+  "result": {
+    "id": "vanillacraft_war:tnt_x100",
+    "count": 1
+  }
+}
