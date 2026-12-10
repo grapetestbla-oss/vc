@@ -3876,7 +3876,6 @@ mod tests {
             dimension: String::new(),
             center: [0.5, 64.0, 0.5],
             ground: None,
-            born: Instant::now(),
             ticks: 0,
             power: 4.0,
             yield_tnt: 1.0,
@@ -3890,11 +3889,9 @@ mod tests {
             slumped: 0,
             impacts: Vec::new(),
             hit: HashSet::new(),
-            pushed: false,
             seed: 0.0,
             trails: Vec::new(),
             scorch: Vec::new(),
-            heard: false,
         }
     }
 
@@ -4195,6 +4192,8 @@ mod tests {
             .unwrap()
             .map(|e| format!("vanillacraft_war:{}", e.unwrap().path().file_stem().unwrap().to_string_lossy()))
             .collect();
+        // Блоки артиллерии VanillaCraft лежат там же, но динамитом не являются.
+        files.retain(|id| id != artillery::CANNON_ID && id != artillery::SILO_ID);
         files.sort();
         let mut known: Vec<String> = VALUED_TNT.iter().map(|(id, _)| (*id).to_owned()).collect();
         known.sort();

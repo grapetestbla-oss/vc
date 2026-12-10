@@ -425,3 +425,40 @@ fn tick_missiles(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) {
 pub(crate) fn missiles_in_flight() -> usize {
     lock(&MISSILES).len()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn flight(to: [f64; 2]) -> Missile {
+        let from = [0.5, 70.0, 0.5];
+        let distance = ((to[0] - from[0]).powi(2) + (to[1] - from[2]).powi(2)).sqrt();
+        Missile { dimension: String::new(), from, to, ticks: 0, flight: (distance / MISSILE_SPEED).ceil() as u32, by: String::new() }
+    }
+
+    #[test]
+    fn missile_starts_at_silo_and_lands_on_target() {
+        let m = flight([1000.5, 0.5]);
+        assert_eq!(missile_at(&m, 0.0), m.from);
+        let end = missile_at(&m, f64::from(m.flight));
+        assert!((end[0] - 1000.5).abs() < 1e-9 && (end[2] - 0.5).abs() < 1e-9);
+        assert!((end[1] - m.from[1]).abs() < 1e-9);
+    }
+
+    #[test]
+    fn arc_peaks_midway_and_respects_ceiling() {
+        let near = flight([300.5, 0.5]);
+        let mid = missile_at(&near, f64::from(near.flight) / 2.0);
+        assert!((mid[1] - (70.0 + 300.0 * ARC)).abs() < 1.0, "{mid:?}");
+        let far = flight([3900.5, 0.5]);
+        let top = missile_at(&far, f64::from(far.flight) / 2.0);
+        assert!(top[1] <= 70.0 + ARC_MAX + 1e-9, "{top:?}");
+    }
+
+    #[test]
+    fn long_flight_takes_tens_of_seconds() {
+        // 2000 блоков — около полуминуты: у цели успевают увидеть след и услышать.
+        let m = flight([2000.5, 0.5]);
+        assert!((600..=700).contains(&m.flight), "{}", m.flight);
+    }
+}

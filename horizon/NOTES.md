@@ -45,6 +45,11 @@ Horizon — переписанный на Rust Minecraft: Java Edition 26.3 (hor
 
 См. git log этой папки. Короткие отметки — ниже, новые сверху.
 
+- **Мод `vanillacraft_core`** — вход через аккаунт сайта (`/login`, `/2fa`). Клиент Horizon
+  не входит через Microsoft, сервер без проверки лицензии — без этого мода любой зайдёт под
+  чужим ником. Только серверный: игроку ставить ничего не нужно. Тесты: `cargo test` в папке
+  мода (63 у war, 2 у core).
+
 - **Мост к сайту** (`src/site.rs`): `ureq` в фоновом потоке, адрес и токен из
   `VANILLACRAFT_SITE_URL` / `VANILLACRAFT_SERVER_TOKEN`. В закреплённой сборке (f1bb66f) ещё нет
   `host.http_get` — он появился в Horizon позже, а SDK свежих Nightly на GitHub сейчас не

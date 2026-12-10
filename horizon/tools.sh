@@ -29,6 +29,6 @@ rustup target list --installed 2>/dev/null | grep -q wasm32-unknown-unknown || r
 if [ "${1:-}" = "check" ]; then
   for mod in "$HERE"/mods/*/; do
     echo "==> $(basename "$mod")"
-    (cd "$mod" && "$TOOL" horizon-mod check)
+    (cd "$mod" && "$TOOL" horizon-mod check && cargo test --quiet)
   done
 fi

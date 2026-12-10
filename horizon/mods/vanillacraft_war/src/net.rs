@@ -121,3 +121,48 @@ pub(crate) fn broadcast(host: &mut dyn ServerHost, message: &BlastMsg) {
         let _ = token.send(host, player, message);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blast_message_survives_the_wire() {
+        let message = BlastMsg {
+            id: 42,
+            dimension: "minecraft:overworld".into(),
+            x: 10.5,
+            y: 64.0,
+            z: -3.25,
+            ground: Some(63.0),
+            size: 12.0,
+            yield_tnt: 2000.0,
+            seed: 0.37,
+        };
+        let body = mod_api::encode_payload(&message, mod_api::PAYLOAD_DECODE_BUDGET).unwrap();
+        assert_eq!(mod_api::decode_payload::<BlastMsg>(&body), Ok(message));
+    }
+
+    #[test]
+    fn same_blast_grows_instead_of_doubling() {
+        shown().clear();
+        let mut message = BlastMsg {
+            id: 7,
+            dimension: "minecraft:overworld".into(),
+            x: 0.0,
+            y: 64.0,
+            z: 0.0,
+            ground: None,
+            size: 5.0,
+            yield_tnt: 1.0,
+            seed: 0.5,
+        };
+        receive(message.clone());
+        message.size = 20.0;
+        message.yield_tnt = 100.0;
+        receive(message);
+        let all = shown();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].size, 20.0);
+    }
+}

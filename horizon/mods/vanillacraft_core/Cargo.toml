@@ -1,0 +1,13 @@
+[package]
+name = "mod-vanillacraft_core"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+# SDK закреплённой сборки Horizon: .horizon/sdk/ скачивает любая команда cargo horizon-mod.
+horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }
+serde_json = "1"
+
+# Мост к сайту — HTTP из фонового потока; в wasm-сборке его нет.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ureq = { version = "2", default-features = false, features = ["tls", "json"] }

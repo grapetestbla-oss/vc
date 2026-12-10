@@ -1,0 +1,16 @@
+id = "vanillacraft_core"
+name = "VanillaCraft: ядро"
+version = "0.1.0"
+description = "Вход через аккаунт vanillacraft.click (/login, /2fa): сервер без проверки лицензии не пускает в игру под чужим ником."
+authors = ["VanillaCraft"]
+license = "MIT"
+homepage = "https://vanillacraft.click"
+api = "0.2"
+# Только сервер: игроку для входа ничего ставить не нужно.
+side = "server"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+horizon = "f1bb66f353cf67f2aa4665293fc75c8d91186fc7"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
