@@ -144,7 +144,7 @@ docker compose --env-file /opt/vanillacoins/deploy/.env -f /opt/vanillacoins/dep
 
 Разовая настройка:
 
-1. Запись DNS: `tech` → 92.246.137.26 (тип A, как у основного домена).
+1. Запись DNS: `tech` → IP сайта (тип A, как у основного домена; на 10.12.2026 — 212.113.100.3, сверять: `dig +short vanillacraft.click`).
 2. В `deploy/.env` дописать, кому открыт стенд:
 
 ```
