@@ -305,6 +305,28 @@ pub(crate) fn tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) 
 
 /// Раз в минуту — кто где стоит, для влияния на карте провинций; каждый тик — ответы сайта.
 const PRESENCE_TICKS: u64 = 20 * 60;
+/// Как часто сверяем позиции игроков и через сколько без движения игрок считается AFK.
+const ACTIVITY_TICKS: u64 = 100;
+const AFK_TICKS: u64 = 20 * 60 * 5;
+
+/// Ник → последняя позиция и тик, когда игрок в последний раз сдвинулся.
+static ACTIVITY: Mutex<Option<HashMap<String, ([f64; 3], u64)>>> = Mutex::new(None);
+
+/// Сдвинулся на блок и больше — активен. Поворот головы и шаг на месте не в счёт.
+fn note_position(map: &mut HashMap<String, ([f64; 3], u64)>, name: &str, at: [f64; 3], now: u64) {
+    match map.get_mut(name) {
+        Some((last, moved)) => {
+            let shift = (at[0] - last[0]).powi(2) + (at[1] - last[1]).powi(2) + (at[2] - last[2]).powi(2);
+            if shift >= 1.0 {
+                *last = at;
+                *moved = now;
+            }
+        }
+        None => {
+            map.insert(name.to_owned(), (at, now));
+        }
+    }
+}
 
 fn site_tick(host: &mut dyn ServerHost, overworld: LevelRef, now: u64) {
     for reply in super::site::drain() {
@@ -321,20 +343,40 @@ fn site_tick(host: &mut dyn ServerHost, overworld: LevelRef, now: u64) {
             }
         }
     }
-    if now % PRESENCE_TICKS != 0 || !super::site::enabled() {
+    if !super::site::enabled() {
         return;
     }
-    // Как у плагина на Paper: игроки верхнего мира с координатами. AFK пока не отсекаем —
-    // у Horizon нет нашего ActivityTracker; это следующий шаг моста.
-    let entries: Vec<serde_json::Value> = overworld
-        .online_players(&*host)
-        .unwrap_or_default()
+    // Кто двигался: раз в 5 секунд сверяем позицию. Стоящий у фермы аккаунт землю не держит —
+    // как у ActivityTracker плагина на Paper, где AFK тоже не считается.
+    if now % ACTIVITY_TICKS == 0 {
+        let seen: Vec<(String, [f64; 3])> = overworld
+            .online_players(&*host)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|p| Some((p.name(&*host)?, p.entity().position(&*host)?)))
+            .collect();
+        let mut activity = lock(&ACTIVITY);
+        let map = activity.get_or_insert_with(HashMap::new);
+        for (name, at) in seen {
+            note_position(map, &name, at, now);
+        }
+    }
+    if now % PRESENCE_TICKS != 0 {
+        return;
+    }
+    let active: Vec<(String, [f64; 3])> = {
+        let mut activity = lock(&ACTIVITY);
+        let map = activity.get_or_insert_with(HashMap::new);
+        // Ушедшие из игры за это время — из памяти вон, чтобы она не росла.
+        map.retain(|_, (_, moved)| now.saturating_sub(*moved) < AFK_TICKS * 4);
+        map.iter()
+            .filter(|(_, (_, moved))| now.saturating_sub(*moved) < AFK_TICKS)
+            .map(|(name, (at, _))| (name.clone(), *at))
+            .collect()
+    };
+    let entries: Vec<serde_json::Value> = active
         .into_iter()
-        .filter_map(|p| {
-            let name = p.name(&*host)?;
-            let at = p.entity().position(&*host)?;
-            Some(serde_json::json!({ "login": name, "x": at[0].floor() as i64, "z": at[2].floor() as i64 }))
-        })
+        .map(|(name, at)| serde_json::json!({ "login": name, "x": at[0].floor() as i64, "z": at[2].floor() as i64 }))
         .collect();
     if !entries.is_empty() {
         super::site::post("/api/mc/map/presence", serde_json::json!({ "entries": entries }), super::site::Purpose::Presence);
@@ -459,6 +501,17 @@ mod tests {
         let far = flight([3900.5, 0.5]);
         let top = missile_at(&far, f64::from(far.flight) / 2.0);
         assert!(top[1] <= 70.0 + ARC_MAX + 1e-9, "{top:?}");
+    }
+
+    #[test]
+    fn standing_still_becomes_afk() {
+        let mut map = HashMap::new();
+        note_position(&mut map, "Vlad", [0.0, 64.0, 0.0], 0);
+        note_position(&mut map, "Vlad", [0.3, 64.0, 0.2], AFK_TICKS);
+        // Шаг на месте не сбрасывает таймер.
+        assert_eq!(map["Vlad"].1, 0);
+        note_position(&mut map, "Vlad", [5.0, 64.0, 0.0], AFK_TICKS + 100);
+        assert_eq!(map["Vlad"].1, AFK_TICKS + 100);
     }
 
     #[test]
