@@ -153,16 +153,42 @@ fn launch(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> Result<S
     else {
         return Err("Цель: /missile <x> <z>".into());
     };
-    let (x, z) = (f64::from(*x) + 0.5, f64::from(*z) + 0.5);
+    let (x, z) = (*x, *z);
+    // Сначала то, что видно только в мире: шахта рядом, ракета в руке, дальность.
+    let ready = ready_to_fire(host, *player, x, z)?;
+    if super::site::enabled() {
+        // Правила войны — на сайте: та же проверка, что у игроков на Paper. Ракета взлетит,
+        // когда сайт ответит «да» (`on_site_reply`).
+        let login = player.name(&*host).unwrap_or_default();
+        let body = serde_json::json!({ "login": login, "action": "missile", "args": { "x": x, "z": z } });
+        let purpose = super::site::Purpose::Missile { player: login, dimension: ready.dimension, x, z };
+        if super::site::post("/api/mc/states/action", body, purpose) {
+            return Ok("Запрос в штаб отправлен…".into());
+        }
+        return Err("Связи со штабом нет — попробуйте позже.".into());
+    }
+    fire(host, *player, ready)
+}
+
+/// Что проверено в мире перед пуском.
+struct Ready {
+    dimension: String,
+    from: [f64; 3],
+    to: [f64; 2],
+    distance: f64,
+}
+
+fn ready_to_fire(host: &mut dyn ServerHost, player: mod_api::PlayerRef, x: i32, z: i32) -> Result<Ready, String> {
+    let (x, z) = (f64::from(x) + 0.5, f64::from(z) + 0.5);
     let level = player.level(&*host).ok_or("Мир игрока недоступен.")?;
     let dimension = super::level_name(&*host, level);
     let at = player.entity().position(&*host).ok_or("Нет позиции игрока.")?;
     let silo = find_silo(&*host, level, at).ok_or("Нужно стоять у ракетной шахты (6 блоков).")?;
-
     let living = host.living(player.entity()).ok_or("Игрок недоступен.")?;
-    let stack = living.hand_item(&*host, Hand::Main).filter(|s| s.item().id(&*host) == MISSILE_ID);
-    let stack = stack.ok_or("Возьмите ракету в правую руку.")?;
-
+    living
+        .hand_item(&*host, Hand::Main)
+        .filter(|s| s.item().id(&*host) == MISSILE_ID)
+        .ok_or("Возьмите ракету в правую руку.")?;
     let from = [f64::from(silo[0]) + 0.5, f64::from(silo[1]) + 1.5, f64::from(silo[2]) + 0.5];
     let distance = ((x - from[0]).powi(2) + (z - from[2]).powi(2)).sqrt();
     if distance < MISSILE_MIN {
@@ -171,6 +197,18 @@ fn launch(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> Result<S
     if distance > MISSILE_MAX {
         return Err(format!("Слишком далеко: не дальше {} блоков.", MISSILE_MAX as i32));
     }
+    Ok(Ready { dimension, from, to: [x, z], distance })
+}
+
+/// Пуск: ракета уходит из руки, в небо, и об этом знает весь сервер.
+fn fire(host: &mut dyn ServerHost, player: mod_api::PlayerRef, ready: Ready) -> Result<String, String> {
+    let Ready { dimension, from, to: [x, z], distance } = ready;
+    let level = host.level(&dimension).ok_or("Мир недоступен.")?;
+    let living = host.living(player.entity()).ok_or("Игрок недоступен.")?;
+    let stack = living
+        .hand_item(&*host, Hand::Main)
+        .filter(|s| s.item().id(&*host) == MISSILE_ID)
+        .ok_or("Возьмите ракету в правую руку.")?;
     if !player.has_infinite_materials(&*host).unwrap_or(false) {
         let _ = living.set_hand_item(host, Hand::Main, stack.shrink(1));
     }
@@ -191,6 +229,31 @@ fn launch(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> Result<S
     let line = format!("🚀 {by} запустил ракету на {} {} — подлёт {} с", x as i64, z as i64, flight / 20);
     let _ = host.commands().run_command(&format!("tellraw @a {{\"text\":\"{}\",\"color\":\"red\"}}", line.replace('"', "'")));
     Ok(format!("Ракета запущена. До цели {} блоков.", distance as i64))
+}
+
+/// Ответ сайта на запрос ракеты: «да» — пуск, «нет» — его текст игроку.
+pub(crate) fn on_site_reply(host: &mut dyn ServerHost, player_name: &str, dimension: &str, x: i32, z: i32, ok: bool, message: &str) {
+    let Some(level) = host.level(dimension) else {
+        return;
+    };
+    let player = level
+        .online_players(&*host)
+        .unwrap_or_default()
+        .into_iter()
+        .find(|p| p.name(&*host).as_deref() == Some(player_name));
+    let Some(player) = player else {
+        return;
+    };
+    let outcome = if ok {
+        // Пока шёл ответ, игрок мог отойти от шахты или убрать ракету — проверяем заново.
+        ready_to_fire(host, player, x, z).and_then(|ready| fire(host, player, ready))
+    } else {
+        Err(if message.is_empty() { "Штаб отказал.".into() } else { message.to_owned() })
+    };
+    let text = match outcome {
+        Ok(text) | Err(text) => text,
+    };
+    let _ = player.tell(host, Text::literal(text));
 }
 
 /// Ближайшая ракетная шахта в кубе `SILO_REACH` вокруг игрока.
@@ -229,10 +292,47 @@ fn missile_at(m: &Missile, t: f64) -> [f64; 3] {
 /// Каждый тик уровня: ядра, долетевшие до земли, рвутся; ракеты летят и падают.
 pub(crate) fn tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) {
     if dimension == "minecraft:overworld" {
-        *lock(&TICK) += 1;
+        let now = {
+            let mut tick = lock(&TICK);
+            *tick += 1;
+            *tick
+        };
+        site_tick(host, level, now);
     }
     tick_shells(host, dimension);
     tick_missiles(host, level, dimension);
+}
+
+/// Раз в минуту — кто где стоит, для влияния на карте провинций; каждый тик — ответы сайта.
+const PRESENCE_TICKS: u64 = 20 * 60;
+
+fn site_tick(host: &mut dyn ServerHost, overworld: LevelRef, now: u64) {
+    for reply in super::site::drain() {
+        match reply.purpose {
+            super::site::Purpose::Missile { player, dimension, x, z } => {
+                on_site_reply(host, &player, &dimension, x, z, reply.ok, &reply.message);
+            }
+            super::site::Purpose::Presence => {}
+        }
+    }
+    if now % PRESENCE_TICKS != 0 || !super::site::enabled() {
+        return;
+    }
+    // Как у плагина на Paper: игроки верхнего мира с координатами. AFK пока не отсекаем —
+    // у Horizon нет нашего ActivityTracker; это следующий шаг моста.
+    let entries: Vec<serde_json::Value> = overworld
+        .online_players(&*host)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|p| {
+            let name = p.name(&*host)?;
+            let at = p.entity().position(&*host)?;
+            Some(serde_json::json!({ "login": name, "x": at[0].floor() as i64, "z": at[2].floor() as i64 }))
+        })
+        .collect();
+    if !entries.is_empty() {
+        super::site::post("/api/mc/map/presence", serde_json::json!({ "entries": entries }), super::site::Purpose::Presence);
+    }
 }
 
 fn tick_shells(host: &mut dyn ServerHost, dimension: &str) {

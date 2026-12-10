@@ -44,3 +44,17 @@ Horizon — переписанный на Rust Minecraft: Java Edition 26.3 (hor
 ## Журнал
 
 См. git log этой папки. Короткие отметки — ниже, новые сверху.
+
+- **Мост к сайту** (`src/site.rs`): `ureq` в фоновом потоке, адрес и токен из
+  `VANILLACRAFT_SITE_URL` / `VANILLACRAFT_SERVER_TOKEN`. В закреплённой сборке (f1bb66f) ещё нет
+  `host.http_get` — он появился в Horizon позже, а SDK свежих Nightly на GitHub сейчас не
+  выложены (GitHub пометил организацию Horizon, у них есть зеркало, но стороннее зеркало я не
+  трогал). Нативный мод — обычный Rust, поэтому HTTP идёт своим крейтом. Ракета теперь
+  взлетает после «да» сайта (`stateAction` → `missile`), раз в минуту уходит присутствие игроков
+  на карту провинций.
+- **Нужно сделать на машине с лаунчером Horizon:** `horizon-launcher native-lock
+  horizon/mods/vanillacraft_war --update-lock` — лаунчер собирает мод только с его собственным
+  замком зависимостей (у мода теперь есть ureq и serde_json с crates.io).
+- **Пушка и ракеты** (`src/artillery.rs`), данные блоков и рецепты — собираются в `.hmod` и
+  проходят `cargo horizon-mod check`. В игре не запускались: здесь нет видеокарты.
+- **Взрывы по сети** (`src/net.rs`): канал `vanillacraft_war:blast`.

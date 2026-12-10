@@ -31,6 +31,7 @@ mod destruction;
 mod detonator;
 mod net;
 mod shader_pack;
+mod site;
 
 use mod_api::{
     BlockEdit, BlockRun, BlockState, BlockUpdateFlags, CameraShakeEvent, ClientHost,
