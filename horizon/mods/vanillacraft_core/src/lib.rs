@@ -82,6 +82,7 @@ fn auth_command(command: &str) -> Option<(&'static str, String)> {
 enum StateCommand {
     Chat(String),
     Capital,
+    Info,
 }
 
 fn state_command(command: &str) -> Option<StateCommand> {
@@ -98,6 +99,7 @@ fn state_command(command: &str) -> Option<StateCommand> {
             match sub.next().unwrap_or("").to_lowercase().as_str() {
                 "chat" | "c" | "чат" => Some(StateCommand::Chat(sub.next().unwrap_or("").trim().to_owned())),
                 "capital" | "столица" => Some(StateCommand::Capital),
+                "" | "info" | "инфо" => Some(StateCommand::Info),
                 _ => None,
             }
         }
@@ -130,6 +132,33 @@ fn run_state_command(host: &mut dyn ServerHost, player: u128, name: &str, comman
         return;
     };
     match command {
+        StateCommand::Info => {
+            let Some((role, relations)) = states::summary(name) else {
+                return;
+            };
+            let mut head = Text::literal(format!("[{}] {}", badge.tag, badge.name));
+            head.style.color = Some(badge.color.clone());
+            replies.push(head);
+            let role = match role.as_str() {
+                "RULER" => "правитель",
+                "MINISTER" => "министр",
+                _ => "гражданин",
+            };
+            let online: Vec<String> = online_players(host)
+                .into_iter()
+                .filter_map(|p| p.name(&*host))
+                .filter(|other| states::relation(name, other).as_deref() == Some("SAME"))
+                .collect();
+            let mut who = Text::literal(format!("Вы — {role}. В сети: {}", online.join(", ")));
+            who.style.color = Some("gray".to_owned());
+            replies.push(who);
+            for (war, other) in relations {
+                let mut line = Text::literal(format!("{} [{}] {}", if war { "⚔ война с" } else { "🤝 союз с" }, other.tag, other.name));
+                line.style.color = Some(if war { "red" } else { "aqua" }.to_owned());
+                replies.push(line);
+            }
+            replies.push(Text::literal(format!("/sc — чат государства, /capital — в столицу. Остальное — на {SITE}.")));
+        }
         StateCommand::Chat(text) if text.is_empty() => replies.push(Text::literal("/sc <сообщение> — чат вашего государства".to_owned())),
         StateCommand::Chat(text) => {
             let mut head = Text::literal(format!("[{} · чат] ", badge.tag));
@@ -500,6 +529,7 @@ mod tests {
         assert_eq!(state_command("state chat сбор у шахты"), Some(StateCommand::Chat("сбор у шахты".to_owned())));
         assert_eq!(state_command("столица"), Some(StateCommand::Capital));
         assert_eq!(state_command("state capital"), Some(StateCommand::Capital));
+        assert_eq!(state_command("state"), Some(StateCommand::Info));
         // Остальное `/state` не перехватываем.
         assert_eq!(state_command("state war"), None);
         assert_eq!(state_command("tp 0 0 0"), None);
@@ -507,7 +537,7 @@ mod tests {
 
     #[test]
     fn badge_keeps_message_uncoloured() {
-        let badge = states::Badge { tag: "СЕВ".to_owned(), color: "#FF5555".to_owned(), capital: None };
+        let badge = states::Badge { tag: "СЕВ".to_owned(), name: "Север".to_owned(), color: "#FF5555".to_owned(), capital: None };
         let line = with_badge(&badge, Text::literal("привет".to_owned()));
         assert_eq!(line.children.len(), 2);
         assert_eq!(line.children[0].style.color.as_deref(), Some("#FF5555"));

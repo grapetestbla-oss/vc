@@ -14,6 +14,8 @@ struct Cache {
     member: HashMap<String, String>,
     /// id государства → тег, цвет и столица.
     badges: HashMap<String, Badge>,
+    /// Ник в нижнем регистре → роль (RULER, MINISTER, CITIZEN).
+    roles: HashMap<String, String>,
     /// Пара id (по алфавиту) → ALLY или WAR.
     relations: HashMap<(String, String), String>,
     /// id сущности игрока → ник: удар приходит с номерами сущностей, а не с именами.
@@ -24,6 +26,7 @@ struct Cache {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Badge {
     pub tag: String,
+    pub name: String,
     /// `#RRGGBB`, как его хранит сайт.
     pub color: String,
     /// Столица в формате плагина: `world;x;y;z;yaw;pitch`.
@@ -48,6 +51,7 @@ pub(crate) fn apply(json: &serde_json::Value) {
     };
     let mut member = HashMap::new();
     let mut badges = HashMap::new();
+    let mut roles = HashMap::new();
     for state in states {
         let Some(id) = state.get("id").and_then(|v| v.as_str()) else {
             continue;
@@ -61,11 +65,14 @@ pub(crate) fn apply(json: &serde_json::Value) {
                 .unwrap_or("#55FFFF")
                 .to_owned();
             let capital = state.get("capital").and_then(|v| v.as_str()).filter(|c| !c.is_empty()).map(str::to_owned);
-            badges.insert(id.to_owned(), Badge { tag: tag.to_owned(), color, capital });
+            let name = state.get("name").and_then(|v| v.as_str()).unwrap_or(tag).to_owned();
+            badges.insert(id.to_owned(), Badge { tag: tag.to_owned(), name, color, capital });
         }
         for person in state.get("members").and_then(|v| v.as_array()).into_iter().flatten() {
             if let Some(login) = person.get("login").and_then(|v| v.as_str()) {
                 member.insert(login.to_lowercase(), id.to_owned());
+                let role = person.get("role").and_then(|v| v.as_str()).unwrap_or("CITIZEN");
+                roles.insert(login.to_lowercase(), role.to_owned());
             }
         }
     }
@@ -83,6 +90,7 @@ pub(crate) fn apply(json: &serde_json::Value) {
     cache(|c| {
         c.member = member;
         c.badges = badges;
+        c.roles = roles;
         c.relations = relations;
     });
 }
@@ -109,6 +117,26 @@ pub(crate) fn name_of(entity: u32) -> Option<String> {
 
 pub(crate) fn badge_of(name: &str) -> Option<Badge> {
     cache(|c| c.member.get(&name.to_lowercase()).and_then(|id| c.badges.get(id)).cloned())
+}
+
+/// Сводка для `/state`: роль игрока и отношения его государства — (война?, государство).
+pub(crate) fn summary(name: &str) -> Option<(String, Vec<(bool, Badge)>)> {
+    cache(|c| {
+        let key = name.to_lowercase();
+        let mine = c.member.get(&key)?;
+        let role = c.roles.get(&key).cloned().unwrap_or_else(|| "CITIZEN".to_owned());
+        let mut relations: Vec<(bool, Badge)> = c
+            .relations
+            .iter()
+            .filter_map(|((a, b), kind)| {
+                let other = if a == mine { b } else if b == mine { a } else { return None };
+                Some((kind == "WAR", c.badges.get(other)?.clone()))
+            })
+            .collect();
+        // Войны первыми — это то, ради чего смотрят сводку.
+        relations.sort_by(|x, y| y.0.cmp(&x.0).then_with(|| x.1.tag.cmp(&y.1.tag)));
+        Some((role, relations))
+    })
 }
 
 /// Столица из строки плагина `world;x;y;z;yaw;pitch` → измерение и точка.
@@ -155,6 +183,11 @@ mod tests {
         assert_eq!(relation("Katya", "Petya").as_deref(), Some("WAR"));
         assert!(!friendly("Stranger", "Vlad"));
         assert_eq!(badge_of("PETYA").map(|b| b.tag).as_deref(), Some("СЕВ"));
+        let (role, relations) = summary("Vlad").unwrap();
+        assert_eq!(role, "CITIZEN");
+        let tags: Vec<(bool, String)> = relations.into_iter().map(|(war, b)| (war, b.tag)).collect();
+        assert_eq!(tags, vec![(true, "ВОС".to_owned()), (false, "ЮГ".to_owned())]);
+        assert!(summary("Stranger").is_none());
         // Цвета нет в ответе — голубой по умолчанию, как у плагина.
         assert_eq!(badge_of("Oleg").map(|b| b.color).as_deref(), Some("#55FFFF"));
     }
