@@ -12,5 +12,10 @@
   "item.vanillacraft_war.shell": "Cannon Shell",
   "block.vanillacraft_war.missile_silo": "Missile Silo",
   "item.vanillacraft_war.missile": "Missile",
-  "itemGroup.vanillacraft_war.war": "VanillaCraft: War"
+  "itemGroup.vanillacraft_war.war": "VanillaCraft: War",
+  "block.vanillacraft_war.city_core": "City Core",
+  "block.vanillacraft_war.outpost_core": "Outpost Core",
+  "block.vanillacraft_war.mine_core": "Mine Core",
+  "block.vanillacraft_war.farm_core": "Farm Core",
+  "block.vanillacraft_war.port_core": "Port Core"
 }

@@ -313,6 +313,12 @@ fn site_tick(host: &mut dyn ServerHost, overworld: LevelRef, now: u64) {
                 on_site_reply(host, &player, &dimension, x, z, reply.ok, &reply.message);
             }
             super::site::Purpose::Presence => {}
+            super::site::Purpose::Build { player, dimension, pos, block } => {
+                super::states::on_build_reply(host, &player, &dimension, pos, &block, reply.ok, &reply.message);
+            }
+            super::site::Purpose::Core { player, dimension, pos, block } => {
+                super::states::on_core_reply(host, &player, &dimension, pos, &block, reply.ok, &reply.message);
+            }
         }
     }
     if now % PRESENCE_TICKS != 0 || !super::site::enabled() {

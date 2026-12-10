@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "key": {
+    "W": "minecraft:wheat",
+    "H": "minecraft:hay_block",
+    "C": "minecraft:composter"
+  },
+  "pattern": [
+    "WHW",
+    "WCW",
+    "WWW"
+  ],
+  "result": {
+    "id": "vanillacraft_war:farm_core",
+    "count": 1
+  }
+}

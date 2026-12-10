@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "key": {
+    "S": "minecraft:stone_bricks",
+    "B": "minecraft:bell",
+    "G": "minecraft:gold_block"
+  },
+  "pattern": [
+    "SBS",
+    "SGS",
+    "SSS"
+  ],
+  "result": {
+    "id": "vanillacraft_war:city_core",
+    "count": 1
+  }
+}

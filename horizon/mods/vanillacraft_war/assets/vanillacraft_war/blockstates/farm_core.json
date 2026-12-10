@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "vanillacraft_war:block/farm_core"
+    }
+  }
+}

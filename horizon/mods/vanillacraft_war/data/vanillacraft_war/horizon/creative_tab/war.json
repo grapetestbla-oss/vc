@@ -2,6 +2,11 @@
   "title": "itemGroup.vanillacraft_war.war",
   "icon": "vanillacraft_war:missile",
   "items": [
+    "vanillacraft_war:city_core",
+    "vanillacraft_war:outpost_core",
+    "vanillacraft_war:mine_core",
+    "vanillacraft_war:farm_core",
+    "vanillacraft_war:port_core",
     "vanillacraft_war:cannon",
     "vanillacraft_war:shell",
     "vanillacraft_war:missile_silo",

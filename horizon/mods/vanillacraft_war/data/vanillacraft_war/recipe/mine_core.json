@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "P": "minecraft:iron_pickaxe",
+    "F": "minecraft:blast_furnace"
+  },
+  "pattern": [
+    "IPI",
+    "IFI",
+    "III"
+  ],
+  "result": {
+    "id": "vanillacraft_war:mine_core",
+    "count": 1
+  }
+}

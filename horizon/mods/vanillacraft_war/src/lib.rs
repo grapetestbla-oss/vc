@@ -32,6 +32,7 @@ mod detonator;
 mod net;
 mod shader_pack;
 mod site;
+mod states;
 
 use mod_api::{
     BlockEdit, BlockRun, BlockState, BlockUpdateFlags, CameraShakeEvent, ClientHost,
@@ -736,6 +737,16 @@ fn last_start() -> std::sync::MutexGuard<'static, Option<(String, [f64; 3], f32)
     LAST_START.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Ядро постройки государства (`states`).
+struct CorePart;
+
+#[mod_api::horizon_part]
+impl mod_api::BlockPart for CorePart {
+    fn on_destroyed_by_player(&self, host: &mut dyn ServerHost, event: &mut mod_api::OnDestroyedByPlayerEvent<'_>) -> Option<bool> {
+        states::broken(host, event)
+    }
+}
+
 #[derive(Default)]
 struct Mod;
 
@@ -764,6 +775,11 @@ impl Hooks for Mod {
         // Пушка VanillaCraft: ПКМ со снарядом стреляет.
         let cannon_key = registrar.block_key(artillery::CANNON_ID);
         registrar.block_part(cannon_key, artillery::Cannon);
+        // Ядра построек государств: ломает только враг на войне, решает сайт.
+        for (id, _) in states::CORES {
+            let key = registrar.block_key(id);
+            registrar.block_part(key, CorePart);
+        }
     }
 
     fn register_commands(&self, _host: &mut dyn ServerHost, event: &mut mod_api::RegisterCommandsEvent<'_>) {
@@ -974,6 +990,10 @@ impl Hooks for Mod {
         if let Some(message) = message {
             net::broadcast(host, &message);
         }
+    }
+
+    fn entity_place(&self, host: &mut dyn ServerHost, event: &mut mod_api::EntityPlaceEvent) -> Flow {
+        states::placed(host, event)
     }
 
     fn tnt_primed(&self, host: &mut dyn ServerHost, event: &mut TntPrimedEvent) -> Flow {
@@ -1635,7 +1655,7 @@ fn falling(drop_item: bool, hurts: bool) -> Falling {
 }
 
 /// The default state of the block named `name` (`minecraft:air`).
-fn state_of(host: &dyn Host, name: &str) -> Option<BlockState> {
+pub(crate) fn state_of(host: &dyn Host, name: &str) -> Option<BlockState> {
     host.block_state_default(host.block_key(name)?)
 }
 
@@ -1646,6 +1666,10 @@ fn name_of(host: &dyn Host, state: BlockState) -> String {
 
 /// Sets the block at `pos` as `/setblock` does (neighbours told, players sent the change):
 /// whether it changed.
+pub(crate) fn set_block_pub(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], state: BlockState) -> bool {
+    set_block(host, level, pos, state)
+}
+
 fn set_block(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], state: BlockState) -> bool {
     let flags = BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS;
     matches!(level.set_block(host, pos, state, flags), Ok(true))
@@ -4193,7 +4217,7 @@ mod tests {
             .map(|e| format!("vanillacraft_war:{}", e.unwrap().path().file_stem().unwrap().to_string_lossy()))
             .collect();
         // Блоки артиллерии VanillaCraft лежат там же, но динамитом не являются.
-        files.retain(|id| id != artillery::CANNON_ID && id != artillery::SILO_ID);
+        files.retain(|id| id != artillery::CANNON_ID && states::kind_of(id).is_none());
         files.sort();
         let mut known: Vec<String> = VALUED_TNT.iter().map(|(id, _)| (*id).to_owned()).collect();
         known.sort();

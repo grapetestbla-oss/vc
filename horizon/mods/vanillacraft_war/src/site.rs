@@ -26,6 +26,10 @@ pub(crate) enum Purpose {
     Missile { player: String, dimension: String, x: i32, z: i32 },
     /// Тик влияния: ответ только в лог.
     Presence,
+    /// Игрок поставил ядро постройки — регистрируем на сайте.
+    Build { player: String, dimension: String, pos: [i32; 3], block: String },
+    /// Игрок бьёт ядро — сайт решает, засчитать ли диверсию.
+    Core { player: String, dimension: String, pos: [i32; 3], block: String },
 }
 
 struct Request {
@@ -111,7 +115,13 @@ fn worker(base: String, token: String, requests: Receiver<Request>, replies: Sen
                 Ok(json) => Reply {
                     purpose: request.purpose,
                     ok: json.get("ok").and_then(|v| v.as_bool()).unwrap_or(true),
-                    message: json.get("message").and_then(|v| v.as_str()).unwrap_or("").to_owned(),
+                    // Действия государства отвечают `message`, разрушение ядра — `reason`.
+                    message: json
+                        .get("message")
+                        .or_else(|| json.get("reason"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_owned(),
                 },
                 Err(_) => Reply { purpose: request.purpose, ok: false, message: "Сайт ответил непонятно".into() },
             },

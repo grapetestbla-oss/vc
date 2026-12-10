@@ -12,5 +12,10 @@
   "block.vanillacraft_war.missile_silo": "Ракетная шахта",
   "item.vanillacraft_war.missile": "Ракета",
   "itemGroup.vanillacraft_war.war": "VanillaCraft: война",
-  "itemGroup.vanillacraft_war.tnt": "VanillaCraft: динамит"
+  "itemGroup.vanillacraft_war.tnt": "VanillaCraft: динамит",
+  "block.vanillacraft_war.city_core": "Ядро города",
+  "block.vanillacraft_war.outpost_core": "Ядро заставы",
+  "block.vanillacraft_war.mine_core": "Ядро шахты",
+  "block.vanillacraft_war.farm_core": "Ядро фермы",
+  "block.vanillacraft_war.port_core": "Ядро порта"
 }
