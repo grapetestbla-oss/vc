@@ -12,12 +12,22 @@ use std::sync::Mutex;
 struct Cache {
     /// Ник в нижнем регистре → id государства.
     member: HashMap<String, String>,
-    /// id государства → тег.
-    tags: HashMap<String, String>,
+    /// id государства → тег, цвет и столица.
+    badges: HashMap<String, Badge>,
     /// Пара id (по алфавиту) → ALLY или WAR.
     relations: HashMap<(String, String), String>,
     /// id сущности игрока → ник: удар приходит с номерами сущностей, а не с именами.
     names: HashMap<u32, String>,
+}
+
+/// Что о государстве нужно в игре: тег в чате, его цвет и точка столицы.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Badge {
+    pub tag: String,
+    /// `#RRGGBB`, как его хранит сайт.
+    pub color: String,
+    /// Столица в формате плагина: `world;x;y;z;yaw;pitch`.
+    pub capital: Option<String>,
 }
 
 static CACHE: Mutex<Option<Cache>> = Mutex::new(None);
@@ -37,13 +47,21 @@ pub(crate) fn apply(json: &serde_json::Value) {
         return;
     };
     let mut member = HashMap::new();
-    let mut tags = HashMap::new();
+    let mut badges = HashMap::new();
     for state in states {
         let Some(id) = state.get("id").and_then(|v| v.as_str()) else {
             continue;
         };
         if let Some(tag) = state.get("tag").and_then(|v| v.as_str()) {
-            tags.insert(id.to_owned(), tag.to_owned());
+            let color = state
+                .get("color")
+                .and_then(|v| v.as_str())
+                .filter(|c| c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit()))
+                // Как у плагина: без цвета государство в чате голубое.
+                .unwrap_or("#55FFFF")
+                .to_owned();
+            let capital = state.get("capital").and_then(|v| v.as_str()).filter(|c| !c.is_empty()).map(str::to_owned);
+            badges.insert(id.to_owned(), Badge { tag: tag.to_owned(), color, capital });
         }
         for person in state.get("members").and_then(|v| v.as_array()).into_iter().flatten() {
             if let Some(login) = person.get("login").and_then(|v| v.as_str()) {
@@ -64,7 +82,7 @@ pub(crate) fn apply(json: &serde_json::Value) {
     }
     cache(|c| {
         c.member = member;
-        c.tags = tags;
+        c.badges = badges;
         c.relations = relations;
     });
 }
@@ -89,8 +107,27 @@ pub(crate) fn name_of(entity: u32) -> Option<String> {
     cache(|c| c.names.get(&entity).cloned())
 }
 
-pub(crate) fn tag_of(name: &str) -> Option<String> {
-    cache(|c| c.member.get(&name.to_lowercase()).and_then(|id| c.tags.get(id)).cloned())
+pub(crate) fn badge_of(name: &str) -> Option<Badge> {
+    cache(|c| c.member.get(&name.to_lowercase()).and_then(|id| c.badges.get(id)).cloned())
+}
+
+/// Столица из строки плагина `world;x;y;z;yaw;pitch` → измерение и точка.
+/// Мир плагина `world` у Horizon называется `minecraft:overworld`.
+pub(crate) fn capital_point(location: &str) -> Option<(String, [f64; 3])> {
+    let mut parts = location.split(';');
+    let world = parts.next()?;
+    let mut xyz = [0.0; 3];
+    for v in &mut xyz {
+        *v = parts.next()?.trim().parse().ok()?;
+    }
+    let dimension = match world {
+        "world" => "minecraft:overworld",
+        "world_nether" => "minecraft:the_nether",
+        "world_the_end" => "minecraft:the_end",
+        other if other.contains(':') => other,
+        _ => return None,
+    };
+    Some((dimension.to_owned(), xyz))
 }
 
 /// Удар игрока по игроку: отменять ли.
@@ -117,6 +154,19 @@ mod tests {
         assert!(!friendly("Katya", "Vlad"));
         assert_eq!(relation("Katya", "Petya").as_deref(), Some("WAR"));
         assert!(!friendly("Stranger", "Vlad"));
-        assert_eq!(tag_of("PETYA").as_deref(), Some("СЕВ"));
+        assert_eq!(badge_of("PETYA").map(|b| b.tag).as_deref(), Some("СЕВ"));
+        // Цвета нет в ответе — голубой по умолчанию, как у плагина.
+        assert_eq!(badge_of("Oleg").map(|b| b.color).as_deref(), Some("#55FFFF"));
+    }
+
+    #[test]
+    fn capital_is_read_from_plugin_location() {
+        assert_eq!(
+            capital_point("world;10.5;64.0;-20.5;90.0;0.0"),
+            Some(("minecraft:overworld".to_owned(), [10.5, 64.0, -20.5]))
+        );
+        assert_eq!(capital_point("world_nether;1;2;3;0;0").map(|c| c.0).as_deref(), Some("minecraft:the_nether"));
+        assert_eq!(capital_point("world;oops"), None);
+        assert_eq!(capital_point("mars;1;2;3"), None);
     }
 }

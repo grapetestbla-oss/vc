@@ -77,6 +77,117 @@ fn auth_command(command: &str) -> Option<(&'static str, String)> {
     }
 }
 
+/// Команды государства, которые на Paper живут в `/state`: чат своих и столица.
+#[derive(Debug, PartialEq, Eq)]
+enum StateCommand {
+    Chat(String),
+    Capital,
+}
+
+fn state_command(command: &str) -> Option<StateCommand> {
+    let mut parts = command.trim().splitn(2, ' ');
+    let head = parts.next()?.to_lowercase();
+    let rest = parts.next().unwrap_or("").trim().to_owned();
+    match head.as_str() {
+        "sc" | "гч" => Some(StateCommand::Chat(rest)),
+        "capital" | "столица" => Some(StateCommand::Capital),
+        // `/state chat …` и `/state capital` — привычные игрокам с Paper; прочее меню
+        // государства на Horizon пока живёт на сайте.
+        "state" | "st" | "гос" => {
+            let mut sub = rest.splitn(2, ' ');
+            match sub.next().unwrap_or("").to_lowercase().as_str() {
+                "chat" | "c" | "чат" => Some(StateCommand::Chat(sub.next().unwrap_or("").trim().to_owned())),
+                "capital" | "столица" => Some(StateCommand::Capital),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Тег цветом государства, затем само сообщение без изменений.
+/// Сообщение — отдельный дочерний узел: иначе он унаследовал бы цвет тега.
+fn with_badge(badge: &states::Badge, body: Text) -> Text {
+    let mut tag = Text::literal(format!("[{}] ", badge.tag));
+    tag.style.color = Some(badge.color.clone());
+    let mut line = Text::literal(String::new());
+    line.children = vec![tag, body];
+    line
+}
+
+/// Ник → когда последний раз ходил в столицу (миллисекунды).
+static CAPITAL_USED: Mutex<Option<HashMap<String, u128>>> = Mutex::new(None);
+/// Как у `/state capital` на Paper: столица — не бесплатное такси.
+const CAPITAL_COOLDOWN_MS: u128 = 10 * 60 * 1000;
+
+fn now_ms() -> u128 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)
+}
+
+fn run_state_command(host: &mut dyn ServerHost, player: u128, name: &str, command: StateCommand, replies: &mut Vec<Text>) {
+    let Some(badge) = states::badge_of(name) else {
+        replies.push(Text::literal(format!("Вы не состоите в государстве. Создать или вступить — на {SITE}.")));
+        return;
+    };
+    match command {
+        StateCommand::Chat(text) if text.is_empty() => replies.push(Text::literal("/sc <сообщение> — чат вашего государства".to_owned())),
+        StateCommand::Chat(text) => {
+            let mut head = Text::literal(format!("[{} · чат] ", badge.tag));
+            head.style.color = Some(badge.color.clone());
+            let mut who = Text::literal(format!("{name}: "));
+            who.style.color = Some("white".to_owned());
+            let mut said = Text::literal(text);
+            said.style.color = Some("gray".to_owned());
+            let mut line = Text::literal(String::new());
+            line.children = vec![head, who, said];
+            for listener in online_players(host) {
+                let Some(listener_name) = listener.name(&*host) else {
+                    continue;
+                };
+                if states::relation(name, &listener_name).as_deref() == Some("SAME") {
+                    let _ = listener.tell(host, line.clone());
+                }
+            }
+        }
+        StateCommand::Capital => {
+            let Some((dimension, at)) = badge.capital.as_deref().and_then(states::capital_point) else {
+                replies.push(Text::literal("У государства ещё нет столицы.".to_owned()));
+                return;
+            };
+            let now = now_ms();
+            let key = name.to_lowercase();
+            let last = CAPITAL_USED.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(HashMap::new).get(&key).copied();
+            if let Some(last) = last && now.saturating_sub(last) < CAPITAL_COOLDOWN_MS {
+                let minutes = ((CAPITAL_COOLDOWN_MS - (now - last)) / 60_000).max(1);
+                replies.push(Text::literal(format!("В столицу можно раз в 10 минут. Подождите ещё {minutes} мин.")));
+                return;
+            }
+            let Some(p) = host.player(player) else {
+                return;
+            };
+            if p.entity().teleport_to_level(host, &dimension, at, None) {
+                CAPITAL_USED.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(HashMap::new).insert(key, now);
+                let _ = host.commands().run_command(&format!(
+                    "playsound minecraft:entity.enderman.teleport player {name} {} {} {} 0.7 1.1",
+                    at[0], at[1], at[2]
+                ));
+            } else {
+                replies.push(Text::literal("Не получилось перенести в столицу.".to_owned()));
+            }
+        }
+    }
+}
+
+fn online_players(host: &dyn ServerHost) -> Vec<mod_api::PlayerRef> {
+    let mut all = Vec::new();
+    for dimension in ["minecraft:overworld", "minecraft:the_nether", "minecraft:the_end"] {
+        if let Some(level) = host.level(dimension) {
+            all.extend(level.online_players(host).unwrap_or_default());
+        }
+    }
+    all
+}
+
 /// IP без порта: сайт хранит адреса без него («1.2.3.4:51234» → «1.2.3.4»).
 fn ip_of(address: &str) -> String {
     let address = address.trim().trim_start_matches('/');
@@ -210,7 +321,13 @@ impl Hooks for Mod {
                 event.replies.push(Text::literal("Вы уже вошли.".to_owned()));
                 return Flow::Cancel;
             }
-            return Flow::Continue;
+            return match state_command(event.command) {
+                Some(command) => {
+                    run_state_command(host, player, event.name, command, event.replies);
+                    Flow::Cancel
+                }
+                None => Flow::Continue,
+            };
         };
         let address = host.player(player).and_then(|p| p.address(&*host)).unwrap_or_default();
         let ip = ip_of(&address);
@@ -240,6 +357,12 @@ impl Hooks for Mod {
 
     fn server_chat(&self, _host: &mut dyn ServerHost, event: &mut ServerChatEvent<'_>) -> Flow {
         if !waiting(event.player) {
+            // Тег государства перед сообщением — как в чате на Paper. Подпись сообщения
+            // остаётся: Horizon меняет только видимое содержимое.
+            if let Some(badge) = states::badge_of(event.username) {
+                let body = std::mem::replace(event.message, Text::literal(String::new()));
+                *event.message = with_badge(&badge, body);
+            }
             return Flow::Continue;
         }
         // Пароль, набранный без /login, не уходит в общий чат.
@@ -274,8 +397,8 @@ impl Hooks for Mod {
             site::post("/api/mc/states/kill", serde_json::json!({ "killer": killer, "victim": victim }), site::Purpose::Kill);
             let line = format!(
                 "⚔ {killer} [{}] убил {victim} [{}]",
-                states::tag_of(&killer).unwrap_or_default(),
-                states::tag_of(&victim).unwrap_or_default()
+                states::badge_of(&killer).map(|b| b.tag).unwrap_or_default(),
+                states::badge_of(&victim).map(|b| b.tag).unwrap_or_default()
             );
             WAR_LINES.lock().unwrap_or_else(|p| p.into_inner()).push(line);
         }
@@ -293,14 +416,9 @@ impl Hooks for Mod {
         }
         if now % 20 == 0 {
             let mut names = HashMap::new();
-            for dimension in ["minecraft:overworld", "minecraft:the_nether", "minecraft:the_end"] {
-                let Some(level) = host.level(dimension) else {
-                    continue;
-                };
-                for player in level.online_players(&*host).unwrap_or_default() {
-                    if let Some(name) = player.name(&*host) {
-                        names.insert(player.entity().id(), name);
-                    }
+            for player in online_players(&*host) {
+                if let Some(name) = player.name(&*host) {
+                    names.insert(player.entity().id(), name);
                 }
             }
             states::remember_names(names);
@@ -375,6 +493,26 @@ impl Hooks for Mod {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn state_commands_are_recognised() {
+        assert_eq!(state_command("sc  привет всем "), Some(StateCommand::Chat("привет всем".to_owned())));
+        assert_eq!(state_command("state chat сбор у шахты"), Some(StateCommand::Chat("сбор у шахты".to_owned())));
+        assert_eq!(state_command("столица"), Some(StateCommand::Capital));
+        assert_eq!(state_command("state capital"), Some(StateCommand::Capital));
+        // Остальное `/state` не перехватываем.
+        assert_eq!(state_command("state war"), None);
+        assert_eq!(state_command("tp 0 0 0"), None);
+    }
+
+    #[test]
+    fn badge_keeps_message_uncoloured() {
+        let badge = states::Badge { tag: "СЕВ".to_owned(), color: "#FF5555".to_owned(), capital: None };
+        let line = with_badge(&badge, Text::literal("привет".to_owned()));
+        assert_eq!(line.children.len(), 2);
+        assert_eq!(line.children[0].style.color.as_deref(), Some("#FF5555"));
+        assert_eq!(line.children[1].style.color, None);
+    }
 
     #[test]
     fn ip_without_port() {
