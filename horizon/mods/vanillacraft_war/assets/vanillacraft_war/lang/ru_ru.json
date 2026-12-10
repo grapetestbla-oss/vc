@@ -17,5 +17,6 @@
   "block.vanillacraft_war.outpost_core": "Ядро заставы",
   "block.vanillacraft_war.mine_core": "Ядро шахты",
   "block.vanillacraft_war.farm_core": "Ядро фермы",
-  "block.vanillacraft_war.port_core": "Ядро порта"
+  "block.vanillacraft_war.port_core": "Ядро порта",
+  "block.vanillacraft_war.air_defense": "Установка ПВО"
 }

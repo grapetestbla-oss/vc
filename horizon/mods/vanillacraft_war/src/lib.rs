@@ -24,6 +24,7 @@
 //! from process memory, so they work in single player and for the host of a LAN game, not for
 //! guests or on a dedicated server. The countdown over the hotbar is sent by the server, so every
 //! player sees it. Particles reach 32 blocks, as vanilla's do.
+mod air_defense;
 mod artillery;
 mod command;
 mod config;
@@ -737,6 +738,17 @@ fn last_start() -> std::sync::MutexGuard<'static, Option<(String, [f64; 3], f32)
     LAST_START.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Установка ПВО: список установок узнаёт, что её сломали.
+struct AirDefensePart;
+
+#[mod_api::horizon_part]
+impl mod_api::BlockPart for AirDefensePart {
+    fn on_destroyed_by_player(&self, host: &mut dyn ServerHost, event: &mut mod_api::OnDestroyedByPlayerEvent<'_>) -> Option<bool> {
+        air_defense::broken(host, event);
+        None
+    }
+}
+
 /// Ядро постройки государства (`states`).
 struct CorePart;
 
@@ -775,6 +787,8 @@ impl Hooks for Mod {
         // Пушка VanillaCraft: ПКМ со снарядом стреляет.
         let cannon_key = registrar.block_key(artillery::CANNON_ID);
         registrar.block_part(cannon_key, artillery::Cannon);
+        let air_defense_key = registrar.block_key(air_defense::AIR_DEFENSE_ID);
+        registrar.block_part(air_defense_key, AirDefensePart);
         // Ядра построек государств: ломает только враг на войне, решает сайт.
         for (id, _) in states::CORES {
             let key = registrar.block_key(id);
@@ -993,6 +1007,7 @@ impl Hooks for Mod {
     }
 
     fn entity_place(&self, host: &mut dyn ServerHost, event: &mut mod_api::EntityPlaceEvent) -> Flow {
+        air_defense::placed(host, event);
         states::placed(host, event)
     }
 
@@ -4217,7 +4232,7 @@ mod tests {
             .map(|e| format!("vanillacraft_war:{}", e.unwrap().path().file_stem().unwrap().to_string_lossy()))
             .collect();
         // Блоки артиллерии VanillaCraft лежат там же, но динамитом не являются.
-        files.retain(|id| id != artillery::CANNON_ID && states::kind_of(id).is_none());
+        files.retain(|id| id != artillery::CANNON_ID && id != air_defense::AIR_DEFENSE_ID && states::kind_of(id).is_none());
         files.sort();
         let mut known: Vec<String> = VALUED_TNT.iter().map(|(id, _)| (*id).to_owned()).collect();
         known.sort();

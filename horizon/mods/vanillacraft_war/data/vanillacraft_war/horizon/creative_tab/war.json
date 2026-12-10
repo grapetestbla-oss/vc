@@ -10,6 +10,7 @@
     "vanillacraft_war:cannon",
     "vanillacraft_war:shell",
     "vanillacraft_war:missile_silo",
-    "vanillacraft_war:missile"
+    "vanillacraft_war:missile",
+    "vanillacraft_war:air_defense"
   ]
 }

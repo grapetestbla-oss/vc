@@ -17,5 +17,6 @@
   "block.vanillacraft_war.outpost_core": "Outpost Core",
   "block.vanillacraft_war.mine_core": "Mine Core",
   "block.vanillacraft_war.farm_core": "Farm Core",
-  "block.vanillacraft_war.port_core": "Port Core"
+  "block.vanillacraft_war.port_core": "Port Core",
+  "block.vanillacraft_war.air_defense": "Air Defense"
 }

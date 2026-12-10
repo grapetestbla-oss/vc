@@ -52,6 +52,8 @@ struct Shell {
 }
 
 struct Missile {
+    /// Номер пуска: по нему сбитую ракету убирают из списка.
+    id: u64,
     dimension: String,
     from: [f64; 3],
     to: [f64; 2],
@@ -65,6 +67,7 @@ static MISSILES: Mutex<Vec<Missile>> = Mutex::new(Vec::new());
 /// Пушка → тик, до которого она остывает. Ключ — измерение и позиция блока.
 static COOLDOWNS: Mutex<Option<HashMap<(String, [i32; 3]), u64>>> = Mutex::new(None);
 static TICK: Mutex<u64> = Mutex::new(0);
+static NEXT_MISSILE: Mutex<u64> = Mutex::new(0);
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -219,7 +222,12 @@ fn fire(host: &mut dyn ServerHost, player: mod_api::PlayerRef, ready: Ready) -> 
     let _ = host
         .commands()
         .run_command(&format!("execute in {dimension} run forceload add {} {}", cx * 16, cz * 16));
-    lock(&MISSILES).push(Missile { dimension: dimension.clone(), from, to: [x, z], ticks: 0, flight, by: by.clone() });
+    let id = {
+        let mut next = lock(&NEXT_MISSILE);
+        *next += 1;
+        *next
+    };
+    lock(&MISSILES).push(Missile { id, dimension: dimension.clone(), from, to: [x, z], ticks: 0, flight, by: by.clone() });
 
     super::muzzle_flash(host, level, from);
     let [fx, fy, fz] = from;
@@ -412,6 +420,8 @@ fn tick_shells(host: &mut dyn ServerHost, dimension: &str) {
 
 fn tick_missiles(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) {
     let mut arrived = Vec::new();
+    // Снижающиеся ракеты: (номер, точка, цель, кто запустил) — их может встретить ПВО.
+    let mut falling = Vec::new();
     let flying: Vec<([f64; 3], [f64; 3])> = {
         let mut all = lock(&MISSILES);
         let mut points = Vec::new();
@@ -422,11 +432,28 @@ fn tick_missiles(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) {
             points.push((before, now));
             if m.ticks >= m.flight {
                 arrived.push((m.to, m.by.clone()));
+            } else if m.ticks * 2 >= m.flight {
+                // Только вторая половина полёта: на взлёте над своей же ПВО ракету не сбить.
+                falling.push((m.id, now, m.to, m.by.clone()));
             }
         }
         all.retain(|m| !(m.dimension == dimension && m.ticks >= m.flight));
         points
     };
+    let now = *lock(&TICK);
+    for (id, at, to, by) in falling {
+        if !super::air_defense::intercept(host, level, dimension, at, now) {
+            continue;
+        }
+        lock(&MISSILES).retain(|m| m.id != id);
+        let _ = host.commands().run_command(&format!(
+            "execute in {dimension} run forceload remove {} {}",
+            ((to[0].floor() as i32) >> 4) * 16,
+            ((to[1].floor() as i32) >> 4) * 16
+        ));
+        let line = format!("🛡 ПВО сбило ракету {by} над {} {}", at[0] as i64, at[2] as i64);
+        let _ = host.commands().run_command(&format!("tellraw @a {{\"text\":\"{}\",\"color\":\"aqua\"}}", line.replace('"', "'")));
+    }
     // След: огонь и дым по отрезку пути за этот тик. Частицы уходят только игрокам рядом —
     // `send_particles` сам режет по дальности, так что дальний полёт ничего не стоит.
     for (a, b) in flying {
@@ -481,7 +508,7 @@ mod tests {
     fn flight(to: [f64; 2]) -> Missile {
         let from = [0.5, 70.0, 0.5];
         let distance = ((to[0] - from[0]).powi(2) + (to[1] - from[2]).powi(2)).sqrt();
-        Missile { dimension: String::new(), from, to, ticks: 0, flight: (distance / MISSILE_SPEED).ceil() as u32, by: String::new() }
+        Missile { id: 0, dimension: String::new(), from, to, ticks: 0, flight: (distance / MISSILE_SPEED).ceil() as u32, by: String::new() }
     }
 
     #[test]
