@@ -27,8 +27,11 @@ caddy_domain() {
   local domain
   domain=$(grep -m1 '^SITE_DOMAIN=' .env | cut -d= -f2- || true)
   domain="${domain:-vanillacraft.click}"
-  if [ "${FORCE_DOMAIN:-0}" != "1" ] && ! bash check-dns.sh "$domain"; then
-    echo "    $domain ещё не указывает сюда — сайт остаётся доступен по IP."
+  # Вывод check-dns советует install.sh — при переезде это неверно (тот прогоняет каталог),
+  # поэтому глушим его и говорим своё.
+  if [ "${FORCE_DOMAIN:-0}" != "1" ] && ! bash check-dns.sh "$domain" >/dev/null 2>&1; then
+    echo "    $domain ещё не указывает сюда — сайт пока доступен только по IP, без HTTPS."
+    echo "    Игрокам адрес по IP не давать: пароли пошли бы открытым текстом."
     echo "    Смените A-записи (@, tech, horizon) на IP этого сервера и запустите:"
     echo "      bash $APP_DIR/deploy/move-import.sh --domain"
     cp Caddyfile.ip Caddyfile
