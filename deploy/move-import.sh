@@ -23,9 +23,10 @@ compose_cmd() {
 
 caddy_domain() {
   cd "$APP_DIR/deploy"
-  # shellcheck disable=SC1091
-  source .env
-  local domain="${SITE_DOMAIN:-vanillacraft.click}"
+  # Не source: ключи касс со знаком & внутри рвут строку (docs/DEPLOY.md, раздел 4).
+  local domain
+  domain=$(grep -m1 '^SITE_DOMAIN=' .env | cut -d= -f2- || true)
+  domain="${domain:-vanillacraft.click}"
   if [ "${FORCE_DOMAIN:-0}" != "1" ] && ! bash check-dns.sh "$domain"; then
     echo "    $domain ещё не указывает сюда — сайт остаётся доступен по IP."
     echo "    Смените A-записи (@, tech, horizon) на IP этого сервера и запустите:"
